@@ -46,8 +46,11 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 
 This is the takeover (UC-O1 to UC-O4) at any day of the year, not only between grades 4 and 5.
 
+**Today**
+- The change of line has a day within a school year (`line-takeover`): the semester of the change shows the blocks of the new line and, marked as of the earlier one, those the class had begun before the day. The course of that year reads the new line as a whole.
+
 **Missing**
-- As there, and more sharply: the change of line has a date within a school year.
+- Within the year of a change, a tick of a gradebook column for a KK only the earlier line held stays stored and counts no more: the course has one line.
 
 ## UC-M5: A class will not cover a GK
 

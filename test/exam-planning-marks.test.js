@@ -290,6 +290,8 @@ describe("every writer", () => {
     "put /api/curricula/:id/default-line": "which line a class follows that has chosen none",
     "put /api/curricula/:id/covers": "what a block covers in a line, no brick changes",
     "put /api/classes/:id/curriculum/subjects/:curriculum/line": "which line a class follows",
+    "put /api/classes/:id/curriculum/subjects/:curriculum/line/from": "the day a class's line holds from, no brick changes",
+    "delete /api/classes/:id/curriculum/subjects/:curriculum/line/change": "a class's last change of line taken back, no brick changes",
     "put /api/programmes/:id/lines/:line/blocks/:block": "where a line teaches a block, no entry is written",
     "post /api/programmes/:id/lines/:line/subjects/:curriculum/competences": "a competence keeps its own author, no brick changes",
     "patch /api/programmes/:id/lines/:line/competences/:competence": "a competence keeps its own author, no brick changes",

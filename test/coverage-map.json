@@ -1674,6 +1674,19 @@
         "exam/guide.js"
       ],
       "corpus": []
+    },
+    "test/exam-line-takeover.test.js": {
+      "what": "A class's line from a day without a browser (line-takeover), on temporary databases with a clock of its own: migration 070 on a fixture at schema 69 - every class follows what it followed, from the start; a change from a day with its refusals, the ended stretch kept as a closed copy that no later change of the line, its deletion or any write reaches; the last change moved and taken back, with Undo and with what goes told first; a course and a column reading the line of their time; what counts as assessed earlier for a course and a student, with year and class and no value; the comparison of a takeover before and after the change; the class's board stitched from its stretches, what is open and the refusal of a write into an earlier semester; and the same over MCP (get_gradebook, get_class_curriculum, set_class_block).",
+      "guards": [
+        "exam/migrations/070-line-takeover.sql",
+        "exam/takeover.js",
+        "exam/lines.js",
+        "exam/class-board.js",
+        "exam/competences.js",
+        "exam/gradebook.js",
+        "exam/course-scope.js"
+      ],
+      "corpus": []
     }
   }
 }

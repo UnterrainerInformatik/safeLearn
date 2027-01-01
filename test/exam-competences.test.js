@@ -1102,7 +1102,7 @@ describe("legal competences", () => {
     assert.deepEqual(courseOverview(db, course.id, "ss").legalCoverage, overview.legalCoverage, "the same in either semester");
     assert.deepEqual(missingAndCoverage(db, course.id), { missing: overview.missing, legalCoverage: { course: overview.legalCoverage.course } });
     const view = gradebookView(db, course.id, "ws", { students: false });
-    assert.deepEqual([view.legalCoverage, view.legalCompetences.length, view.missing], [{ course: overview.legalCoverage.course }, 3, { notAssessed: [c[3], c[4]], coveredEarlier: [] }]);
+    assert.deepEqual([view.legalCoverage, view.legalCompetences.length, view.missing], [{ course: overview.legalCoverage.course }, 3, { notAssessed: [c[3], c[4]], coveredEarlier: [], assessedEarlier: [] }]);
 
     const record = studentRecord(db, course.id, made.absent);
     assert.deepEqual(record.legalCompetences.map((each) => [each.number, each.name, each.coverage]), [["5.1", "Verteilte Systeme entwickeln und testen", "some"], ["5.2", "Sichere mobile Applikationen", "none"], ["5.3", "Ohne Kompetenz", "empty"]]);

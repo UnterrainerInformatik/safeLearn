@@ -27,6 +27,12 @@
  * block of the school's standard is left out in its sheet, and then a mark in
  * the school's place names it.
  *
+ * A class's line holds from a day (`line-takeover`): a semester an earlier
+ * line of the class draws names that line, keeps its bricks and takes no
+ * change; a change is marked in its row at its day; and the subject's sheet
+ * holds the history, the choice of a line with its day, and the comparison
+ * of what the class had with what the line expects.
+ *
  * The sheet beside the board shows what needs agreeing, or the chosen block
  * or subject. What is shown and chosen is kept in the page's address.
  */
@@ -44,6 +50,9 @@ const SVG = "http://www.w3.org/2000/svg";
 
 /** A grade and semester as the page writes them: `4 SS`, never `4.2`. */
 const place = ({ grade, semester }) => `${grade} ${semester === 1 ? t("exam.board.ws") : t("exam.board.ss")}`;
+
+/** The day after the ISO day `date`. */
+const dayAfter = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 const svg = (name, attributes = {}) => {
   const element = document.createElementNS(SVG, name);
@@ -85,7 +94,7 @@ class ClassCurriculumView extends ExamElement {
     this.shownLine ??= this.params.line ? Number(this.params.line) : null;
     if (this.state === undefined) {
       const id = (name) => (/^[1-9]\d*$/.test(query.get(name) ?? "") ? Number(query.get(name)) : null);
-      this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null, back: null, offering: null, tray: null, out: null };
+      this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null, back: null, offering: null, tray: null, out: null, change: null, takeBack: null };
       this.date = /^\d{4}-\d{2}-\d{2}$/.test(query.get("date") ?? "") ? query.get("date") : null;
     }
     try {
@@ -106,7 +115,7 @@ class ClassCurriculumView extends ExamElement {
       enableGridDrag(this.root, {
         sourceOf: (element) => this.sourceOf(element),
         targetAt: (x, y, item) => this.targetAt(x, y, item),
-        drop: (item, element) => (element.dataset.tray ? this.giveBack(item.block) : this.drop(item.block, COLUMNS[Number(element.dataset.column)])),
+        drop: (item, element, zone) => (zone === "refused" ? this.refusePast(item.block.subject, Number(element.dataset.column)) : element.dataset.tray ? this.giveBack(item.block) : this.drop(item.block, COLUMNS[Number(element.dataset.column)])),
         scroller: () => this.root.querySelector(".sl-exam-board-scroll"),
       });
       this.root.addEventListener("keydown", (event) => this.onKey(event));
@@ -219,7 +228,31 @@ class ClassCurriculumView extends ExamElement {
 
   /** The semesters of `subject`'s row that hold lessons, in order. */
   usable(subject) {
-    return COLUMNS.filter((column) => (subject.lessons[column.grade - 1] ?? 0) > 0);
+    return COLUMNS.filter((column) => (subject.lessons[column.grade - 1] ?? 0) > 0 && !this.pastOf(subject, columnOf(column)));
+  }
+
+  /** The earlier line that draws column `index` of `subject` for the class shown (`line-takeover`): `{ name, own, until }`, or null. */
+  pastOf(subject, index) {
+    return (subject.pastColumns ?? []).find((each) => columnOf(each) === index) ?? null;
+  }
+
+  /** How a stretch's line is named: its name, the class's own planning, or that there was none. */
+  stretchName(stretch) {
+    return stretch.own ? t("exam.takeover.ownPlanning") : (stretch.name ?? t("exam.takeover.noLine"));
+  }
+
+  /** Why nothing changes in column `index` of `subject`: the class followed another line until a day. */
+  pastWhy(subject, index) {
+    const past = this.pastOf(subject, index);
+    const told = { name: this.className, subject: subject.name, date: format.date(past.until) };
+    if (past.own) return t("exam.takeover.pastSemesterOwn", told);
+    return past.name === null ? t("exam.takeover.pastSemesterNone", told) : t("exam.takeover.pastSemester", { ...told, line: past.name });
+  }
+
+  /** Says why a semester of an earlier line takes no change. */
+  refusePast(subject, index) {
+    refusalNotice(this.pastWhy(subject, index));
+    return null;
   }
 
   /** How a block the layer does not use is named where a place would stand. */
@@ -244,7 +277,7 @@ class ClassCurriculumView extends ExamElement {
   }
 
   choose(next, focus = null) {
-    this.state = { ...this.state, block: null, subject: null, legal: null, editing: null, back: null, offering: null, out: null, ...next };
+    this.state = { ...this.state, block: null, subject: null, legal: null, editing: null, back: null, offering: null, out: null, change: next.subject !== undefined && next.subject === this.state.change?.subject ? this.state.change : null, takeBack: null, ...next };
     this.draw();
     if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
   }
@@ -255,7 +288,7 @@ class ClassCurriculumView extends ExamElement {
   async write(path, method, body, { done = null, focus = null } = {}) {
     let token = null;
     try {
-      const answer = await examApi(`${path}${this.dateQuery}`, { method, body, onUndo: (given) => (token = given) });
+      const answer = await examApi(`${path}${path.includes("?") ? this.dateQuery.replace("?", "&") : this.dateQuery}`, { method, body, onUndo: (given) => (token = given) });
       clearRefusals();
       this.take(answer);
       this.draw();
@@ -286,6 +319,7 @@ class ClassCurriculumView extends ExamElement {
   /** Moves `block` to `to` in the layer shown; a place that cannot take it changes nothing. */
   move(block, to) {
     if (!to || !this.can(block.subject) || (block.subject.lessons[to.grade - 1] ?? 0) === 0 || columnOf(to) === columnOf(block)) return null;
+    if (this.pastOf(block.subject, columnOf(to))) return this.refusePast(block.subject, columnOf(to));
     const done = () =>
       this.school
         ? t("exam.board.movedSchool", { title: block.title, place: place(to) })
@@ -436,6 +470,47 @@ class ClassCurriculumView extends ExamElement {
     this.root.querySelector('[data-focus="back-confirm"]')?.focus({ preventScroll: true });
   }
 
+  /** Lets the class follow line `lineId` in `subject` from the day `from` on (`line-takeover`): nothing is lost, and Undo takes it back. */
+  async changeFrom(subject, lineId, from) {
+    const line = subject.lines.find((each) => each.id === lineId);
+    const kept = this.state.change;
+    this.state.change = null;
+    const done = (given) =>
+      [t("exam.takeover.changed", { name: this.className, subject: subject.name, date: format.date(given.from), line: line.name }), given.counts?.open > 0 ? t("exam.takeover.changedOpen", { count: given.counts.open }) : null].filter(Boolean).join(" ");
+    const answer = await this.write(`${this.base}/subjects/${subject.curriculumId}/line`, "PUT", { lineId, from }, { focus: '[data-focus="follow-line"]', done });
+    if (!answer) {
+      this.state.change = kept;
+      this.draw();
+    }
+  }
+
+  /** Moves the day of the last change of the class's line in `subject`. */
+  moveChange(subject, from) {
+    return this.write(`${this.base}/subjects/${subject.curriculumId}/line/from`, "PUT", { from }, { focus: '[data-focus="move-day"]', done: (given) => t("exam.takeover.moved", { name: this.className, subject: subject.name, date: format.date(given.from) }) });
+  }
+
+  /** Takes the last change of the class's line in `subject` back: asked first in the sheet, and once more with what goes when the class planned for itself since. */
+  async takeBack(subject, confirm = false) {
+    const asked = this.state.takeBack;
+    this.state.takeBack = null;
+    const done = (given) => (given.takenBack ? t("exam.takeover.takenBack", { name: this.className, subject: subject.name, line: given.follows?.own ? t("exam.takeover.ownPlanning") : (given.follows?.line?.name ?? t("exam.takeover.noLine")) }) : null);
+    const answer = await this.write(`${this.base}/subjects/${subject.curriculumId}/line/change${confirm ? "?confirm=true" : ""}`, "DELETE", undefined, { focus: '[data-focus="follow-line"]', done });
+    if (!answer) {
+      this.state.takeBack = asked;
+      this.draw();
+      return;
+    }
+    if (answer.takenBack) return;
+    this.state.takeBack = { subject: subject.curriculumId, loses: answer.loses };
+    this.draw();
+    this.root.querySelector('[data-focus="take-back-confirm"]')?.focus({ preventScroll: true });
+  }
+
+  /** Places a block that is open from the takeover in the semester `to` for the class. */
+  placeOpen(subject, block, to) {
+    return this.write(`${this.base}/blocks/${block.id}`, "PUT", { grade: to.grade, semester: to.semester }, { done: () => t("exam.board.movedClass", { title: block.title, name: this.className, place: place(to) }), focus: `[data-block="${block.id}"]` });
+  }
+
   /** Creates a copy of `line` under `name` and opens its board. */
   async copyLine(line, name) {
     const text = name.trim();
@@ -477,7 +552,8 @@ class ClassCurriculumView extends ExamElement {
     if (tray) return !this.school && item.block.offered && item.block.used !== false && Number(tray.dataset.subject) === item.block.subject.curriculumId ? { element: tray, zone: "into" } : null;
     const cell = under?.closest?.(".sl-exam-board-cell[data-column]");
     if (!cell || Number(cell.dataset.subject) !== item.block.subject.curriculumId || cell.classList.contains("is-off")) return null;
-    return { element: cell, zone: "into" };
+    // A semester of an earlier line takes nothing: the drop there says why.
+    return { element: cell, zone: cell.classList.contains("is-earlier") ? "refused" : "into" };
   }
 
   onKey(event) {
@@ -510,6 +586,7 @@ class ClassCurriculumView extends ExamElement {
       return usable.length > 0 ? this.takeOffer(block, step < 0 ? usable.at(-1) : usable[0]) : announce(t("exam.board.noFurther", { title: block.title }));
     }
     const to = COLUMNS[columnOf(block) + step];
+    if (to && this.pastOf(block.subject, columnOf(to))) return this.refusePast(block.subject, columnOf(to));
     if (!to || (block.subject.lessons[to.grade - 1] ?? 0) === 0) {
       // Past the row's first and last semester stands the tray, for a block the layer took.
       if (block.offered && !this.school) return this.giveBack(block);
@@ -683,15 +760,26 @@ class ClassCurriculumView extends ExamElement {
             },
           },
           h("span", { class: "sl-exam-board-tile" }, subject.name),
-          h("small", {}, subject.fullName, subject.mine && !this.data.may.school ? h("span", { class: "sl-exam-board-mine" }, this.line ? t("exam.board.yourLine") : t("exam.board.yourSubject")) : null)
+          h("small", {}, subject.fullName, subject.mine && !this.data.may.school ? h("span", { class: "sl-exam-board-mine" }, this.line ? t("exam.board.yourLine") : t("exam.board.yourSubject")) : null),
+          // Blocks today's line teaches in a semester of an earlier line and the class has not held: open from the takeover.
+          (subject.open ?? []).length > 0 ? h("span", { class: "sl-exam-board-open-count", "data-open-count": String(subject.open.length), title: t("exam.takeover.openCount", { count: subject.open.length }) }, icon("triangle-alert"), " ", t("exam.takeover.openCount", { count: subject.open.length })) : null
         ),
         -1
       );
       COLUMNS.forEach((column, index) => {
         const off = (subject.lessons[column.grade - 1] ?? 0) === 0;
-        const cell = put(h("div", { class: `sl-exam-board-cell${column.semester === 1 ? " is-first" : ""}${off ? " is-off" : ""}`, "data-subject": String(subject.curriculumId), "data-column": String(index), "data-family": subject.family ?? "none" }), index);
+        const earlier = this.klass ? this.pastOf(subject, index) : null;
+        const cell = put(h("div", { class: `sl-exam-board-cell${column.semester === 1 ? " is-first" : ""}${off ? " is-off" : ""}${earlier ? " is-earlier" : ""}`, "data-subject": String(subject.curriculumId), "data-column": String(index), "data-family": subject.family ?? "none" }), index);
         const here = subject.blocks.filter((block) => block.grade <= 5 && columnOf(block) === index);
-        if (off && here.length === 0) cell.append(h("span", { class: "sl-exam-visually-hidden" }, t("exam.board.notTaught")));
+        const before = (subject.past ?? []).filter((block) => block.grade <= 5 && columnOf(block) === index);
+        // A change of the class's line: marked at its day's share of the semester.
+        for (const change of subject.changes ?? []) {
+          if (change.place && columnOf(change.place) === index) this.changeMark(subject, change, cell);
+        }
+        if (off && here.length === 0 && before.length === 0) cell.append(h("span", { class: "sl-exam-visually-hidden" }, t("exam.board.notTaught")));
+        // A semester an earlier line draws says which, and until when.
+        if (earlier && !off) cell.append(h("span", { class: "sl-exam-board-earlier-line", "data-earlier-line": "", title: this.pastWhy(subject, index) }, this.stretchName(earlier), h("span", { class: "sl-exam-visually-hidden" }, `, ${t("exam.takeover.untilDay", { date: format.date(earlier.until) })}`)));
+        for (const block of before) cell.append(this.pastBrick(block, subject));
         for (const block of here) cell.append(this.brick(this.blocks.get(block.id), chosen, related));
         // The school's place of a block the layer shown has elsewhere: one marker, whoever moved it - the line or the class.
         // A block the layer leaves out: a mark in the school's place, and no arrow.
@@ -805,14 +893,7 @@ class ClassCurriculumView extends ExamElement {
     // A taken offer: one word on the brick, the sentence for a screen reader and on mouse-over.
     else if (block.offered) marks.push(h("span", { class: "sl-exam-board-offer-word", title: t("exam.board.notStandard") }, t("exam.offers.tag"), h("span", { class: "sl-exam-visually-hidden" }, `, ${t("exam.board.notStandard")}`)));
     if (!this.school && !offer) {
-      const told = !this.klass ? null : this.state.fill === "held" ? block.held : block.assessed;
-      if (told && told.total > 0) {
-        share = Math.round((100 * told.done) / told.total);
-        if (told.state === "all") tick = this.state.fill === "held" ? t("exam.board.held") : t("exam.board.assessed");
-        else if (this.state.fill === "held" && told.state === "open") marks.push(h("span", { class: "is-late" }, t("exam.board.open", { done: told.done, total: told.total })));
-        else if (this.state.fill === "held" && told.state === "some") marks.push(h("span", {}, `${told.done}/${told.total}`));
-        else if (this.state.fill === "assessed" && told.state === "open") marks.push(h("span", { class: "is-late" }, t("exam.board.notAssessed")));
-      }
+      ({ share, tick } = this.fillOf(block, marks));
       if (block.moved) marks.push(h("span", { class: "sl-exam-board-departs" }, t("exam.board.schoolAt", { place: place(block.school) })));
     }
     if (block.outside) marks.push(h("span", { class: "is-late" }, t("exam.board.outside")));
@@ -843,6 +924,68 @@ class ClassCurriculumView extends ExamElement {
     );
   }
 
+  /** How far `block` is held or assessed by the key date on a class's board: `{ share, tick }`, with the words pushed to `marks`. */
+  fillOf(block, marks) {
+    const told = !this.klass ? null : this.state.fill === "held" ? block.held : block.assessed;
+    if (!told || told.total === 0) return { share: 0, tick: null };
+    let tick = null;
+    if (told.state === "all") tick = this.state.fill === "held" ? t("exam.board.held") : t("exam.board.assessed");
+    else if (this.state.fill === "held" && told.state === "open") marks.push(h("span", { class: "is-late" }, t("exam.board.open", { done: told.done, total: told.total })));
+    else if (this.state.fill === "held" && told.state === "some") marks.push(h("span", {}, `${told.done}/${told.total}`));
+    else if (this.state.fill === "assessed" && told.state === "open") marks.push(h("span", { class: "is-late" }, t("exam.board.notAssessed")));
+    return { share: Math.round((100 * told.done) / told.total), tick };
+  }
+
+  /**
+   * A block as an earlier line of the class had it (`line-takeover`): where
+   * that line taught it, filled by what was held and assessed, and not to be
+   * moved or chosen. In the semester of a change it says whose it is.
+   */
+  pastBrick(block, subject) {
+    const line = this.stretchName(block.ofLine);
+    const words = t("exam.takeover.brickOf", { title: block.title, line, date: format.date(block.ofLine.until) });
+    if (block.used === false) return h("div", { class: "sl-exam-board-marker is-left is-earlier", "data-earlier-left": String(block.id), title: words }, icon("circle-slash"), " ", t("exam.board.leftMark", { title: block.title }));
+    const marks = [];
+    const { share, tick } = this.fillOf(block, marks);
+    if (block.inChange) marks.push(h("span", { class: "sl-exam-board-of-line" }, t("exam.takeover.ofLine", { line })));
+    return h(
+      "div",
+      { class: `sl-exam-board-brick is-fixed is-earlier${block.inChange ? " is-in-change" : ""}`, "data-earlier-block": String(block.id), "data-family": subject.family ?? "none", style: `--sl-exam-board-share: ${share}%`, title: words },
+      h("span", { class: "sl-exam-board-brick-title" }, tick ? h("span", { class: "sl-exam-board-done", title: tick }, icon("circle-check"), h("span", { class: "sl-exam-visually-hidden" }, `${tick}: `)) : null, block.title),
+      marks.length > 0 ? h("span", { class: "sl-exam-board-brick-marks" }, marks) : null
+    );
+  }
+
+  /** The mark of a change of the class's line in `cell`, at the day's share of the semester: a line down the cell and a flag with the day across the cell's top, which names both lines and opens the subject's sheet. */
+  changeMark(subject, change, cell) {
+    const history = subject.follows?.history ?? [];
+    const to = history.findIndex((each) => each.from === change.date);
+    const words = t("exam.takeover.changeMark", { date: format.date(change.date), from: to > 0 ? this.stretchName(history[to - 1]) : (change.from ?? t("exam.takeover.ownPlanning")), to: to >= 0 ? this.stretchName(history[to]) : (change.to ?? t("exam.takeover.ownPlanning")) });
+    const at = `${Math.round(change.place.share * 100)}%`;
+    cell.classList.add("has-change");
+    cell.append(
+      h("span", { class: "sl-exam-board-change-line", "aria-hidden": "true", style: `left: ${at}` }),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "sl-exam-board-change",
+          "data-change": change.date,
+          title: words,
+          "aria-label": words,
+          onClick: (event) => {
+            event.stopPropagation();
+            this.choose({ subject: subject.curriculumId }, `[data-subject-head="${subject.curriculumId}"]`);
+          },
+        },
+        // Day and month: the column's head names the school year, and the flag's name says the whole day.
+        icon("history"),
+        " ",
+        format.dayMonth(change.date)
+      )
+    );
+  }
+
   /** What marks a competence of a class planned for itself against the line its copy was made from, in words; null otherwise. */
   markOf(competence) {
     if (!this.klass) return null;
@@ -869,8 +1012,13 @@ class ClassCurriculumView extends ExamElement {
     COLUMNS.forEach((column, index) => {
       const off = (subject.lessons[column.grade - 1] ?? 0) === 0;
       const cell = put(h("div", { class: `sl-exam-board-cell sl-exam-board-competence-cell${column.semester === 1 ? " is-first" : ""}${off ? " is-off" : ""}` }), index);
-      for (const competence of subject.competences) {
+      // A semester of an earlier line shows that line's competences, which nothing changes here.
+      for (const competence of subject.pastCompetences ?? []) {
         if (competence.place.grade > 5 || columnOf(competence.place) !== index) continue;
+        cell.append(h("div", { class: "sl-exam-board-competence is-earlier", "data-earlier-competence": String(competence.id), "data-legal-of": String(competence.legalId ?? ""), title: t("exam.takeover.competenceOf", { line: this.stretchName(competence.ofLine), date: format.date(competence.ofLine.until) }) }, h("b", {}, competence.label), " ", competence.name));
+      }
+      for (const competence of subject.competences) {
+        if (competence.past || competence.place.grade > 5 || columnOf(competence.place) !== index) continue;
         const mark = this.markOf(this.competences.get(competence.id));
         if (can && this.state.editing === competence.id) {
           let closed = false;
@@ -1409,8 +1557,156 @@ class ClassCurriculumView extends ExamElement {
    * may change the subject there, the choice of a line with the proposed
    * first, and the way back with its confirmation.
    */
+  /** What a class loses by a change, as lists: its own competences with their ticks, its places, and the blocks it takes or leaves otherwise. */
+  lossParts(loses) {
+    const { competences, places } = loses;
+    const blocks = loses.blocks ?? [];
+    const blockLoss = ({ offered, own, title }) => {
+      if (offered) return own ? t("exam.board.backBlockTaken", { title }) : t("exam.board.backBlockNotTaken", { title });
+      return own ? t("exam.board.backBlockTaught", { title }) : t("exam.board.backBlockLeft", { title });
+    };
+    return [
+      competences.length === 0 && places.length === 0 && blocks.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
+      competences.length > 0 ? h("ul", { class: "sl-exam-board-list" }, competences.map((each) => h("li", {}, t("exam.board.backCompetence", { name: each.name }), each.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: each.ticks })}` : null))) : null,
+      places.length > 0 ? h("ul", { class: "sl-exam-board-list" }, places.map((each) => h("li", {}, t("exam.board.backPlace", { title: each.title, own: place(each.own), line: place(each.line) })))) : null,
+      blocks.length > 0 ? h("ul", { class: "sl-exam-board-list" }, blocks.map((each) => h("li", {}, blockLoss(each)))) : null,
+    ];
+  }
+
+  /** Draws the sheet anew and nothing else, so a choice in it keeps the board where it is. */
+  redrawSheet(focus = null) {
+    this.root.querySelector(".sl-exam-board-sheet")?.replaceWith(this.sheet());
+    if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
+  }
+
+  /** The class's stretches in `subject`, newest first (`line-takeover`): the days, the line or the class's own planning, and for one that ended the day its copy was made. */
+  historyList(subject) {
+    const history = subject.follows.history ?? [];
+    if (history.length < 2) return null;
+    const entry = (each) => {
+      const name = each.own && each.copiedFrom?.name ? `${this.stretchName(each)}, ${t("exam.takeover.copiedFrom", { line: each.copiedFrom.name })}` : this.stretchName(each);
+      const days =
+        each.until === null
+          ? t("exam.takeover.since", { from: format.date(each.from), name })
+          : each.from === null
+            ? t("exam.takeover.until", { until: format.date(each.until), name })
+            : t("exam.takeover.between", { from: format.date(each.from), until: format.date(each.until), name });
+      return h("li", { "data-stretch": each.from ?? "" }, days, each.closed && each.closedAt ? h("span", { class: "sl-exam-quiet" }, `, ${t("exam.takeover.standOf", { date: format.date(each.closedAt) })}`) : null);
+    };
+    return [h("h4", {}, t("exam.takeover.history")), h("ul", { class: "sl-exam-board-list sl-exam-board-history" }, [...history].reverse().map(entry))];
+  }
+
+  /**
+   * The comparison of a takeover (`line-takeover`) in a box that fills itself:
+   * for `lineId` and the day `from` before a change, or without them for the
+   * class's last change. `settled(ok, message)` is told how the reading went.
+   */
+  comparisonBox(subject, { lineId = null, from = null } = {}, settled = () => {}) {
+    const box = h("div", { class: "sl-exam-board-comparison", "data-comparison": lineId === null ? "last" : "candidate", "aria-live": "polite" }, h("p", { class: "sl-exam-quiet" }, t("exam.takeover.comparing")));
+    const query = new URLSearchParams();
+    if (lineId !== null) query.set("line", String(lineId));
+    if (lineId !== null && from) query.set("from", from);
+    if (this.date) query.set("date", this.date);
+    const text = query.toString();
+    examApi(`${this.base}/subjects/${subject.curriculumId}/comparison${text ? `?${text}` : ""}`).then(
+      (answer) => {
+        box.replaceChildren(...this.comparisonParts(subject, answer).flat(Infinity).filter(Boolean));
+        settled(true, null);
+      },
+      (error) => {
+        box.replaceChildren();
+        settled(false, refusal(error));
+      }
+    );
+    return box;
+  }
+
+  /** What a comparison answers, for the sheet: the three lists of blocks with their numbers, and the legal competences, those with something open first. */
+  comparisonParts(subject, answer) {
+    if (!answer.change) return [];
+    const { change, blocks, legal, other, course } = answer;
+    const lineName = change.name ?? t("exam.takeover.ownPlanning");
+    const done = course ? (block) => [" ", h("a", { href: `/exam/courses/${course.id}/plan${barQuery()}`, "data-done-earlier": String(block.id) }, t("exam.takeover.markDone", { subject: course.subject }))] : () => null;
+    const list = (name, heading, hint, entries, more = () => null) =>
+      entries.length === 0
+        ? null
+        : [
+            h("h4", {}, `${heading} (${entries.length})`),
+            h("p", { class: "sl-exam-quiet" }, hint),
+            h(
+              "ul",
+              { class: "sl-exam-board-list", "data-compared": name },
+              entries.map((block) => h("li", { "data-compared-block": String(block.id) }, h("strong", {}, block.title), " ", h("span", { class: "sl-exam-quiet" }, `${place(block)} · ${t("exam.takeover.heldOf", { done: block.held.done, total: block.held.total })}`), more(block)))
+            ),
+          ];
+    const stateWord = { assessed: t("exam.takeover.stateAssessed"), ahead: t("exam.takeover.stateAhead"), open: t("exam.takeover.stateOpen") };
+    const openOf = (each) => each.expects.filter((competence) => competence.state === "open").length;
+    const side = (heading, entries, word) =>
+      h(
+        "div",
+        { class: "sl-exam-board-compared-side" },
+        h("p", { class: "sl-exam-board-tool-name" }, heading),
+        entries.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.takeover.nothing")) : h("ul", { class: "sl-exam-board-list" }, entries.map((competence) => h("li", {}, h("b", {}, competence.label), " ", competence.name, " ", word(competence))))
+      );
+    const group = (name, each) => {
+      if (each.had.length === 0 && each.expects.length === 0) return null;
+      const open = openOf(each);
+      const ahead = each.expects.filter((competence) => competence.state === "ahead").length;
+      const words = [open > 0 ? h("span", { class: "is-late" }, t("exam.takeover.legalOpen", { count: open })) : null, ahead > 0 ? h("span", {}, t("exam.takeover.legalAhead", { count: ahead })) : null, open === 0 && ahead === 0 ? h("span", {}, t("exam.takeover.legalNothingOpen")) : null].filter(Boolean);
+      return h(
+        "li",
+        { "data-compared-legal": String(each.id ?? ""), "data-open": String(open) },
+        h(
+          "details",
+          { open: open > 0 ? "" : null },
+          h("summary", {}, h("span", { class: "sl-exam-board-comp-text" }, name), " ", h("span", { class: "sl-exam-board-compared-words" }, words.flatMap((word, index) => (index ? [" · ", word] : [word])))),
+          side(t("exam.takeover.had"), each.had, (competence) => h("span", { class: "sl-exam-quiet" }, `– ${competence.assessed ? t("exam.takeover.hadAssessed") : t("exam.takeover.hadNot")}${competence.line ? `, ${competence.line}` : ""}`)),
+          side(t("exam.takeover.expects", { line: lineName }), each.expects, (competence) => h("span", { class: competence.state === "open" ? "is-late" : "sl-exam-quiet" }, `– ${stateWord[competence.state]}`))
+        )
+      );
+    };
+    // Those with something open first, else in the regulation's order.
+    const groups = [...legal.map((each) => ({ name: `${each.number} ${each.name}`, each })), { name: t("exam.legalCompetences.without"), each: { id: null, ...other } }].sort((a, b) => Math.sign(openOf(b.each)) - Math.sign(openOf(a.each)));
+    const entries = groups.map(({ name, each }) => group(name, each)).filter(Boolean);
+    const nothing = blocks.open.length + blocks.held.length + blocks.dropped.length === 0;
+    return [
+      h("h4", { class: "sl-exam-board-comparison-title" }, change.candidate ? t("exam.takeover.compareCandidate", { line: lineName, date: format.date(change.date) }) : t("exam.takeover.compareLast", { line: lineName, date: format.date(change.date) })),
+      nothing ? h("p", { class: "sl-exam-quiet", "data-compared": "nothing" }, t("exam.takeover.blocksNone")) : null,
+      list("open", t("exam.takeover.blocksOpen"), t("exam.takeover.blocksOpenHint"), blocks.open),
+      list("held", t("exam.takeover.blocksHeld"), t("exam.takeover.blocksHeldHint"), blocks.held, done),
+      list("dropped", t("exam.takeover.blocksDropped"), t("exam.takeover.blocksDroppedHint"), blocks.dropped),
+      entries.length > 0 ? [h("h4", {}, t("exam.takeover.legalHeading")), h("ul", { class: "sl-exam-board-legal-list sl-exam-board-compared" }, entries)] : null,
+    ];
+  }
+
+  /** The blocks open from the takeover in `subject`, each with what is held of it, and - for who may change - the way to place it for the class. */
+  openList(subject) {
+    const open = subject.open ?? [];
+    if (open.length === 0) return null;
+    const usable = this.usable(subject);
+    const entry = (block) => {
+      const where = this.can(subject) && usable.length > 0 ? h("select", { class: "sl-exam-board-select", "aria-label": t("exam.takeover.openPlace", { title: block.title }) }, usable.map((column) => h("option", { value: String(columnOf(column)), selected: this.data.shown.today && columnOf(column) === columnOf(this.data.shown.today) }, place(column)))) : null;
+      return h(
+        "li",
+        { "data-open-block": String(block.id) },
+        h("strong", {}, block.title),
+        " ",
+        h("span", { class: "sl-exam-quiet" }, `${place(block)} · ${t("exam.takeover.heldOf", { done: block.held.done, total: block.held.total })}`),
+        where ? h("div", { class: "sl-exam-board-open-place" }, where, button({ label: t("exam.takeover.openPlaceDo"), class: "sl-exam-quiet-action", "data-open-place": String(block.id), action: () => this.placeOpen(subject, block, COLUMNS[Number(where.value)]) })) : null
+      );
+    };
+    return [
+      h("h3", {}, `${t("exam.takeover.openHeading")} (${open.length})`),
+      h("p", { class: "sl-exam-quiet" }, t("exam.takeover.openHint", { name: this.className })),
+      h("ul", { class: "sl-exam-board-list sl-exam-board-open", "data-open": "" }, open.map(entry)),
+    ];
+  }
+
   followSheet(subject) {
     const { follows, proposed, lines } = subject;
+    const history = follows.history ?? [];
+    const last = history.at(-1) ?? null;
+    const changed = history.length > 1;
     const told = follows.own
       ? follows.line.copiedFrom?.name
         ? t("exam.board.ownSince", { date: format.date(follows.line.cutAt), line: follows.line.copiedFrom.name })
@@ -1420,27 +1716,20 @@ class ClassCurriculumView extends ExamElement {
         : follows.chosen
           ? t("exam.board.followsLine", { line: follows.line.name, owners: this.ownersOf(follows.line) })
           : t("exam.board.followsDefault", { line: follows.line.name, owners: this.ownersOf(follows.line) });
-    const parts = [h("h3", {}, t("exam.board.line")), h("p", { "data-follows": follows.own ? "own" : String(follows.line?.id ?? "") }, told, follows.own && follows.line.copiedFrom?.gone ? ` ${t("exam.board.lineGone")}` : null)];
-    if (!subject.mine || lines.length === 0) return parts;
+    const parts = [h("h3", {}, t("exam.board.line")), h("p", { "data-follows": follows.own ? "own" : String(follows.line?.id ?? "") }, told, follows.own && follows.line.copiedFrom?.gone ? ` ${t("exam.board.lineGone")}` : null), this.historyList(subject)];
+    // The comparison of the last change stays on the sheet, for everybody who reads the board.
+    const lastChange = () => (changed ? [h("h3", {}, t("exam.takeover.lastChange")), this.comparisonBox(subject)] : null);
+    if (!subject.mine) return [...parts, lastChange()];
     const back = this.state.back?.subject === subject.curriculumId ? this.state.back : null;
     if (back) {
       const line = lines.find((each) => each.id === back.lineId);
-      const { competences, places } = back.loses;
-      const blocks = back.loses.blocks ?? [];
-      const blockLoss = ({ offered, own, title }) => {
-        if (offered) return own ? t("exam.board.backBlockTaken", { title }) : t("exam.board.backBlockNotTaken", { title });
-        return own ? t("exam.board.backBlockTaught", { title }) : t("exam.board.backBlockLeft", { title });
-      };
       parts.push(
         h(
           "div",
           { class: "sl-exam-board-back", role: "group", "aria-label": t("exam.board.backTitle", { line: line.name }) },
           h("p", {}, h("strong", {}, t("exam.board.backTitle", { line: line.name }))),
           h("p", {}, t("exam.board.backLoses", { name: this.className })),
-          competences.length === 0 && places.length === 0 && blocks.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
-          competences.length > 0 ? h("ul", { class: "sl-exam-board-list" }, competences.map((each) => h("li", {}, t("exam.board.backCompetence", { name: each.name }), each.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: each.ticks })}` : null))) : null,
-          places.length > 0 ? h("ul", { class: "sl-exam-board-list" }, places.map((each) => h("li", {}, t("exam.board.backPlace", { title: each.title, own: place(each.own), line: place(each.line) })))) : null,
-          blocks.length > 0 ? h("ul", { class: "sl-exam-board-list" }, blocks.map((each) => h("li", {}, blockLoss(each)))) : null,
+          this.lossParts(back.loses),
           h("p", { class: "sl-exam-quiet" }, t("exam.frame.cannotBeUndone")),
           h(
             "div",
@@ -1452,20 +1741,119 @@ class ClassCurriculumView extends ExamElement {
       );
       return parts;
     }
-    // The lines of the teachers the timetable names stand first.
-    const first = new Set(proposed.map((line) => line.id));
-    const option = (line) => h("option", { value: String(line.id), selected: !follows.own && follows.line?.id === line.id }, `${line.name} (${this.ownersOf(line)})`);
-    const rest = lines.filter((line) => !first.has(line.id));
-    const pick = h(
-      "select",
-      { class: "sl-exam-board-select", "data-focus": "follow-line", "aria-label": follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine") },
-      follows.own || follows.line === null ? h("option", { value: "" }, t("exam.board.chooseLineNone")) : null,
-      proposed.length > 0 ? h("optgroup", { label: t("exam.board.proposedLines") }, proposed.map(option)) : null,
-      rest.length > 0 ? (proposed.length > 0 ? h("optgroup", { label: t("exam.board.otherLines") }, rest.map(option)) : rest.map(option)) : null
-    );
-    const send = () => pick.value && (follows.own || Number(pick.value) !== follows.line?.id) && this.follow(subject, Number(pick.value));
-    parts.push(h("div", { class: "sl-exam-board-follow" }, h("label", { class: "sl-exam-board-cover-row" }, h("span", { class: "sl-exam-board-tool-name" }, follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine")), pick), button({ label: follows.own ? t("exam.board.backToLineDo") : t("exam.board.chooseLineDo"), "data-focus": "follow-do", action: send })));
-    if (!follows.own) parts.push(h("p", { class: "sl-exam-quiet" }, t("exam.board.cutLooseHint", { name: this.className })));
+    const taking = this.state.takeBack?.subject === subject.curriculumId ? this.state.takeBack : null;
+    if (taking) {
+      const title = t("exam.takeover.takeBackTitle", { date: format.date(last.from) });
+      parts.push(
+        h(
+          "div",
+          { class: "sl-exam-board-back", role: "group", "aria-label": title, "data-take-back": "" },
+          h("p", {}, h("strong", {}, title)),
+          h("p", {}, t("exam.takeover.takeBackPlain", { date: format.date(last.from), line: this.stretchName(history.at(-2)) })),
+          taking.loses ? [h("p", {}, t("exam.takeover.takeBackLoses", { name: this.className })), this.lossParts(taking.loses)] : null,
+          h("p", { class: "sl-exam-quiet" }, t("exam.frame.cannotBeUndone")),
+          h(
+            "div",
+            { class: "sl-exam-board-back-actions" },
+            button({ label: t("exam.takeover.takeBack"), "data-focus": "take-back-confirm", action: () => this.takeBack(subject, taking.loses !== null) }),
+            button({ label: t("exam.board.backCancel"), class: "sl-exam-quiet-action", "data-focus": "take-back-cancel", action: () => ((this.state.takeBack = null), this.redrawSheet('[data-focus="take-back"]')) })
+          )
+        )
+      );
+      return parts;
+    }
+    if (lines.length > 0) {
+      // The lines of the teachers the timetable names stand first.
+      const first = new Set(proposed.map((line) => line.id));
+      const today = this.data.today;
+      const current = follows.own ? null : (follows.line?.id ?? null);
+      // From a day on once the class has held or assessed anything in the subject, else for the whole stretch (design 4).
+      const begun = [...subject.blocks, ...(subject.past ?? [])].some((block) => (block.held?.done ?? 0) > 0 || (block.assessed?.done ?? 0) > 0);
+      const kept = this.state.change?.subject === subject.curriculumId ? this.state.change : null;
+      // A stretch that began today takes no second change from a day: the day must lie after its first one.
+      const dayFree = !last?.from || last.from < today;
+      const choice = { ...(kept ?? { subject: subject.curriculumId, lineId: current, mode: begun ? "from" : "whole", from: today }), ...(dayFree ? {} : { mode: "whole" }) };
+      const keep = (next, focus) => ((this.state.change = { ...choice, ...next }), this.redrawSheet(focus));
+      const option = (line) => h("option", { value: String(line.id), selected: choice.lineId === line.id }, `${line.name} (${this.ownersOf(line)})`);
+      const rest = lines.filter((line) => !first.has(line.id));
+      const pick = h(
+        "select",
+        { class: "sl-exam-board-select", "data-focus": "follow-line", "aria-label": follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine"), onChange: () => keep({ lineId: pick.value ? Number(pick.value) : null }, '[data-focus="follow-line"]') },
+        follows.own || follows.line === null ? h("option", { value: "", selected: choice.lineId === null }, t("exam.board.chooseLineNone")) : null,
+        proposed.length > 0 ? h("optgroup", { label: t("exam.board.proposedLines") }, proposed.map(option)) : null,
+        rest.length > 0 ? (proposed.length > 0 ? h("optgroup", { label: t("exam.board.otherLines") }, rest.map(option)) : rest.map(option)) : null
+      );
+      const other = choice.lineId !== null && choice.lineId !== current;
+      const chosen = lines.find((line) => line.id === choice.lineId) ?? null;
+      const radio = (mode, label) =>
+        h("label", { class: "sl-exam-board-when-option" }, h("input", { type: "radio", name: `when-${subject.curriculumId}`, value: mode, checked: choice.mode === mode, disabled: mode === "from" && !dayFree, "data-focus": `when-${mode}`, onChange: () => keep({ mode }, `[data-focus="when-${mode}"]`) }), " ", label);
+      const day = h("sl-date-input", {
+        class: "sl-exam-board-date",
+        value: choice.from,
+        ...(last?.from ? { min: dayAfter(last.from) } : {}),
+        max: today,
+        required: true,
+        disabled: choice.mode === "from" ? null : "",
+        "data-focus": "change-day",
+        "aria-label": t("exam.takeover.fromDay"),
+        onChange: (event) => event.target === day && day.value && keep({ from: day.value }, '[data-focus="change-day"] input'),
+      });
+      const refused = h("p", { class: "sl-exam-field-message", role: "alert", "data-change-refused": "", hidden: true });
+      const send = button({
+        label: choice.mode === "from" && chosen ? t("exam.takeover.followFrom", { date: format.date(choice.from), line: chosen.name }) : follows.own ? t("exam.board.backToLineDo") : t("exam.board.chooseLineDo"),
+        "data-focus": "follow-do",
+        action: () => (!other ? null : choice.mode === "from" ? this.changeFrom(subject, choice.lineId, choice.from) : this.follow(subject, choice.lineId)),
+      });
+      const compared =
+        other && choice.mode === "from"
+          ? this.comparisonBox(subject, { lineId: choice.lineId, from: choice.from }, (ok, message) => {
+              // A day a change does not accept is told at its field, and the choice cannot be confirmed.
+              send.disabled = !ok;
+              refused.hidden = ok;
+              refused.textContent = message ?? "";
+              day.toggleAttribute("aria-invalid", !ok);
+            })
+          : null;
+      if (compared) send.disabled = true;
+      parts.push(
+        h(
+          "div",
+          { class: "sl-exam-board-follow" },
+          h("label", { class: "sl-exam-board-cover-row" }, h("span", { class: "sl-exam-board-tool-name" }, follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine")), pick),
+          h(
+            "fieldset",
+            { class: "sl-exam-board-when" },
+            h("legend", { class: "sl-exam-board-tool-name" }, t("exam.takeover.when")),
+            radio("whole", last?.from ? t("exam.takeover.wholeSince", { date: format.date(last.from) }) : t("exam.takeover.whole")),
+            h("div", { class: "sl-exam-board-when-from" }, radio("from", t("exam.takeover.from")), dayFree ? day : null),
+            dayFree ? null : h("p", { class: "sl-exam-quiet", "data-day-taken": "" }, t("exam.takeover.dayTaken", { date: format.date(last.from) })),
+            refused
+          ),
+          other ? h("p", { class: "sl-exam-quiet", "data-when-hint": choice.mode }, choice.mode === "from" ? t("exam.takeover.nothingLost") : t("exam.takeover.wholeHint")) : null,
+          compared,
+          send
+        )
+      );
+      if (!follows.own) parts.push(h("p", { class: "sl-exam-quiet" }, t("exam.board.cutLooseHint", { name: this.className })));
+    }
+    if (changed) {
+      // The last change: its comparison, and the two corrections of it.
+      const moved = h("sl-date-input", { class: "sl-exam-board-date", value: last.from, ...(history.at(-2).from ? { min: dayAfter(history.at(-2).from) } : {}), max: this.data.today, required: true, "data-focus": "move-day", "aria-label": t("exam.takeover.moveDayField") });
+      parts.push(
+        lastChange(),
+        h(
+          "div",
+          { class: "sl-exam-board-follow sl-exam-board-correct" },
+          h("label", { class: "sl-exam-board-cover-row" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.takeover.moveDayField")), moved),
+          h(
+            "div",
+            { class: "sl-exam-board-back-actions" },
+            button({ label: t("exam.takeover.moveDay"), class: "sl-exam-quiet-action", "data-focus": "move-day-do", action: () => moved.value && moved.value !== last.from && this.moveChange(subject, moved.value) }),
+            button({ label: t("exam.takeover.takeBack"), class: "sl-exam-quiet-action", "data-focus": "take-back", action: () => ((this.state.takeBack = { subject: subject.curriculumId, loses: null }), this.redrawSheet('[data-focus="take-back-confirm"]')) })
+          )
+        )
+      );
+    }
     return parts;
   }
 
@@ -1486,6 +1874,7 @@ class ClassCurriculumView extends ExamElement {
       ),
       this.school ? this.inLines(subject) : h("p", { class: "sl-exam-quiet" }, can ? t("exam.board.subjectEdit", { who: this.who }) : this.whoCan(subject)),
       h("p", {}, h("a", { href: `/exam/curricula/${subject.curriculumId}${barQuery()}` }, t("exam.board.openCurriculum", { name: subject.name }))),
+      this.klass ? this.openList(subject) : null,
       this.missingList(subject),
       h("h3", {}, `${t("exam.board.legalCompetences")} (${subject.legalCompetences.length})`),
       subject.legalCompetences.length === 0 && !without

@@ -15,12 +15,13 @@
  * course did earlier and the competences it owes all ask it instead of
  * reading the whole curriculum. Nothing of it is stored per course: the grade
  * is read from the class's name and the places from its line at each
- * request.
+ * request: the line that holds today, and for a course of a school year that
+ * has ended the line that held on that year's last day (`line-takeover`).
  */
 
 import { cohortOf, gradeOfClass } from "./classes.js";
 import { placesOf, usedPlacesOf } from "./class-curriculum.js";
-import { effectiveLineId } from "./lines.js";
+import { dayOfCourse, effectiveLineId } from "./lines.js";
 
 /** Whether the database knows grades yet (migration 066). */
 export function hasGrades(db) {
@@ -30,8 +31,13 @@ export function hasGrades(db) {
 const curriculumOf = (course) => course.curriculumId ?? course.curriculum?.id ?? null;
 const gradeOf = (course) => (course.grade !== undefined ? course.grade : gradeOfClass(course.className));
 const cohortOfCourse = (course) => (course.cohort !== undefined ? course.cohort : cohortOf(course.className, course.year));
-/** The line the course's class follows in the course's curriculum, or its own copy, as an id; null for none, then the school's places hold. */
-const lineOfCourse = (db, course) => (course.lineId !== undefined ? course.lineId : effectiveLineId(db, cohortOfCourse(course), curriculumOf(course)));
+/**
+ * The line the course's class follows in the course's curriculum, or its own
+ * copy, as an id; null for none, then the school's places hold. Read by the
+ * course's day (`dayOfCourse`, line-takeover design 6): a course of a school
+ * year that has ended reads the line that held at its end.
+ */
+const lineOfCourse = (db, course) => (course.lineId !== undefined ? course.lineId : effectiveLineId(db, cohortOfCourse(course), curriculumOf(course), dayOfCourse(course)));
 
 /**
  * The blocks of another grade the class of `course` teaches in the course's

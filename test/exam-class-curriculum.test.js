@@ -341,7 +341,7 @@ describe("a class follows a line, is cut loose and finds back (curriculum-lines)
     assert.equal(refused(() => followLine(db, made.cohort, made.id, 999)).key, "exam.errors.lines.none");
     // No default and nothing chosen: taught where the school places the blocks, and nothing owed.
     setDefaultLine(db, made.id, null);
-    assert.deepEqual(made.own(made.other), { line: null, chosen: false, own: false });
+    assert.deepEqual((({ line, chosen, own }) => ({ line, chosen, own }))(made.own(made.other)), { line: null, chosen: false, own: false });
     assert.deepEqual([[...owed(db, made.b5.course())], movedInOf(db, made.b5.course()), [...courseScope(db, made.b5.course()).blockIds].sort((a, b) => a - b)], [[], [], [made.blocks.architecture, made.blocks.queues]]);
     assert.equal(missingAndCoverage(db, made.b5.course().id).missing, null, "the gradebook tells nothing as open");
   });

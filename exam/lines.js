@@ -17,8 +17,8 @@
  * the cut and the way back, and who may change one (`mayChangeLine`).
  */
 
-import { classesOfCohort, ConflictError, ForbiddenError, inTransaction, InvalidInputError, lessonTeacherName, NotFoundError, now, problemAt, seesClass } from "./classes.js";
-import { currentClassOf, hasOffered, placesOf, teachesIn } from "./class-curriculum.js";
+import { classesOfCohort, ConflictError, dateParam, ForbiddenError, inTransaction, InvalidInputError, lessonTeacherName, NotFoundError, now, problemAt, seesClass, viennaToday } from "./classes.js";
+import { currentClassOf, dayBefore, hasOffered, placesOf, refuseClosedLine, teachesIn } from "./class-curriculum.js";
 
 const nameMax = 80;
 const ownersMax = 30;
@@ -87,7 +87,7 @@ export function lineView(db, row) {
   const from = row.copied_from === null ? null : db.prepare("SELECT id, name FROM line WHERE id = ?").get(row.copied_from);
   if (row.name === null) {
     const copiedFrom = from ? { id: from.id, name: from.name, gone: false } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null;
-    return { id: row.id, curriculumId: row.curriculum_id, name: null, owners: [], default: false, own: true, cohort: cohortOfLine(row), cutAt: row.cut_at === null ? null : row.cut_at.slice(0, 10), copiedFrom };
+    return { id: row.id, curriculumId: row.curriculum_id, name: null, owners: [], default: false, own: true, cohort: cohortOfLine(row), cutAt: row.cut_at === null ? null : row.cut_at.slice(0, 10), closedAt: row.closed_at ? viennaToday(row.closed_at) : null, copiedFrom };
   }
   const isDefault = db.prepare("SELECT 1 FROM curriculum WHERE id = ? AND default_line_id = ?").get(row.curriculum_id, row.id) !== undefined;
   return { id: row.id, curriculumId: row.curriculum_id, name: row.name, owners: ownersOf(db, row.id), default: isDefault, copiedFrom: from ? { id: from.id, name: from.name } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null };
@@ -116,41 +116,115 @@ export const namedOwners = (owners, people = null) => owners.map((username) => (
 
 // --------------------------------------------------------- a class's line
 
-const classLineRow = (db, cohort, curriculumId) => (cohort ? (db.prepare("SELECT * FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ?").get(cohort.letters, cohort.entry, curriculumId) ?? null) : null);
+/** Whether a class's choice of a line holds from a day yet (migration 070). */
+export function hasStretches(db) {
+  return db.prepare("SELECT 1 FROM pragma_table_info('class_line') WHERE name = 'from_date'").get() !== undefined;
+}
+
+/** The rows of `class_line` of the class over the years `cohort` in curriculum `curriculumId`, by the day each holds from: the first from the start (`from_date` empty). */
+function stretchRows(db, cohort, curriculumId) {
+  if (!cohort) return [];
+  if (!hasStretches(db)) return db.prepare("SELECT * FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ?").all(cohort.letters, cohort.entry, curriculumId);
+  return db.prepare("SELECT * FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ? ORDER BY from_date").all(cohort.letters, cohort.entry, curriculumId);
+}
+
+/** The row of `class_line` that holds for the class on `date`: the one with the latest day on or before it. ISO days sort as text, and the empty day before each. Null for a class that chose nothing. */
+const classLineRow = (db, cohort, curriculumId, date = viennaToday()) => stretchRows(db, cohort, curriculumId).findLast((row) => (row.from_date ?? "") <= date) ?? null;
 
 /**
  * The line that holds for the class over the years `cohort` in curriculum
- * `curriculumId` (design 1): the one chosen for it or its own copy, else the
- * curriculum's default line, else null - then the class is taught where the
- * school places the blocks and owes no competence. A class without a grade,
+ * `curriculumId` on `date`, today without one (design 1, line-takeover design
+ * 1): the one chosen for it or its own copy, else the curriculum's default
+ * line, else null - then the class is taught where the school places the
+ * blocks and owes no competence. For a day in a stretch that ended it is the
+ * class's closed copy of what it followed then. A class without a grade,
  * `cohort` null, follows the default line. Answers the line's row.
  */
-export function effectiveLine(db, cohort, curriculumId) {
+export function effectiveLine(db, cohort, curriculumId, date = viennaToday()) {
   if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return null;
-  const chosen = classLineRow(db, cohort, curriculumId);
+  const chosen = classLineRow(db, cohort, curriculumId, date);
   const id = chosen?.line_id ?? defaultLineId(db, curriculumId);
   return id === null ? null : (db.prepare("SELECT * FROM line WHERE id = ?").get(id) ?? null);
 }
 
 /** The id of `effectiveLine`, or null. */
-export const effectiveLineId = (db, cohort, curriculumId) => effectiveLine(db, cohort, curriculumId)?.id ?? null;
+export const effectiveLineId = (db, cohort, curriculumId, date = viennaToday()) => effectiveLine(db, cohort, curriculumId, date)?.id ?? null;
 
-/** The line a course's class follows in the course's curriculum, as an id or null; `course` as `getCourse` gives it. */
-export function lineIdOfCourse(db, course) {
+/**
+ * The day a course reads its class's line by (line-takeover design 6): the
+ * last day of its school year once that year has ended, else `today`. A
+ * change of line within a school year so holds for the whole course of that
+ * year.
+ */
+export function dayOfCourse(course, today = viennaToday()) {
+  const end = course.year?.endsOn ?? null;
+  return end !== null && end < today ? end : today;
+}
+
+/** The line a course's class follows in the course's curriculum on the course's day (`dayOfCourse`), as an id or null; `course` as `getCourse` gives it. */
+export function lineIdOfCourse(db, course, today = viennaToday()) {
   if (course.lineId !== undefined) return course.lineId;
   const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
-  return effectiveLineId(db, course.cohort ?? null, curriculumId);
+  return effectiveLineId(db, course.cohort ?? null, curriculumId, dayOfCourse(course, today));
+}
+
+/**
+ * Whether the class's copy `row` was made when its stretch ended
+ * (`closeStretch`), of a line the class followed: such a copy is closed and
+ * was never cut loose, so it has no `cut_at`. Else it is the class's own
+ * planning.
+ */
+const madeByClosing = (row) => row.name === null && row.closed_at !== null && row.closed_at !== undefined && row.cut_at === null;
+
+/**
+ * The stretches of the class over the years `cohort` in curriculum
+ * `curriculumId` (`line-takeover`, "A class's line holds from a day"), oldest
+ * first: `[{ from, until, lineId, name, own, copiedFrom, closed, closedAt, by
+ * }]`. `from` is null for "from the start" and `until` null for the open
+ * one, both ISO days. `lineId` is the line that holds in the stretch: a
+ * teachers' line, the class's own copy, or for a stretch that ended the
+ * class's closed copy; null for a class that follows none. `own` says that
+ * the class was planned for itself in it; `name` is the line's name, for an
+ * ended stretch that of the line it followed (null for own planning and for
+ * none), and `copiedFrom` `{ id, name, gone }` the line a copy was made from.
+ * `closed` says that the stretch ended and `closedAt` the day its copy was
+ * made. A class that chose nothing holds one stretch: the default line.
+ */
+export function stretchesOf(db, cohort, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return [];
+  const rows = stretchRows(db, cohort, curriculumId);
+  const read = db.prepare("SELECT * FROM line WHERE id = ?");
+  const told = (row, lineId, until) => {
+    const line = lineId === null ? null : (read.get(lineId) ?? null);
+    const view = line ? lineView(db, line) : null;
+    const closing = line ? madeByClosing(line) : false;
+    return {
+      from: row?.from_date ? row.from_date : null,
+      until,
+      lineId: line?.id ?? null,
+      name: line === null ? null : line.name !== null ? line.name : closing ? (view.copiedFrom?.name ?? null) : null,
+      own: line !== null && line.name === null && !closing,
+      copiedFrom: line !== null && line.name === null ? view.copiedFrom : null,
+      closed: Boolean(line?.closed_at),
+      closedAt: line?.closed_at ? viennaToday(line.closed_at) : null,
+      by: row?.by ?? null,
+    };
+  };
+  if (rows.length === 0) return [told(null, defaultLineId(db, curriculumId), null)];
+  return rows.map((row, index) => told(row, row.line_id, index + 1 < rows.length ? dayBefore(rows[index + 1].from_date) : null));
 }
 
 /**
  * What a class follows in a curriculum, as the pages tell it: `{ line, chosen,
- * own }` - `line` (`lineView`) or null, `chosen` whether it was chosen for the
- * class (else it is the default line), `own` whether it is the class's copy.
+ * own, history }` - `line` (`lineView`) of the line that holds today or null,
+ * `chosen` whether it was chosen for the class (else it is the default line),
+ * `own` whether it is the class's copy, and `history`, the class's stretches
+ * (`stretchesOf`).
  */
-export function classLineOf(db, cohort, curriculumId) {
-  const row = effectiveLine(db, cohort, curriculumId);
-  const chosen = classLineRow(db, cohort, curriculumId) !== null;
-  return { line: row ? lineView(db, row) : null, chosen, own: row !== null && row.name === null };
+export function classLineOf(db, cohort, curriculumId, today = viennaToday()) {
+  const row = effectiveLine(db, cohort, curriculumId, today);
+  const chosen = classLineRow(db, cohort, curriculumId, today) !== null;
+  return { line: row ? lineView(db, row) : null, chosen, own: row !== null && row.name === null, history: stretchesOf(db, cohort, curriculumId) };
 }
 
 /**
@@ -400,10 +474,10 @@ export function setDefaultLine(db, curriculumId, lineId) {
  * `{ lineId, cut, from }`: the copy's id, whether this call made it, and the
  * line it was cut from as `{ id, name }` or null.
  */
-export function cutLoose(db, cohort, curriculumId, by = null) {
+export function cutLoose(db, cohort, curriculumId, by = null, today = viennaToday()) {
   if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
   curriculumRow(db, curriculumId);
-  const followed = effectiveLine(db, cohort, curriculumId);
+  const followed = effectiveLine(db, cohort, curriculumId, today);
   if (followed && followed.name === null) return { lineId: followed.id, cut: false, from: null };
   const at = now();
   const id = Number(
@@ -412,11 +486,16 @@ export function cutLoose(db, cohort, curriculumId, by = null) {
       .run(curriculumId, cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
   );
   if (followed) copyHeld(db, followed.id, id);
-  db.prepare(
-    `INSERT INTO class_line (letters, entry, curriculum_id, line_id, by, at) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (letters, entry, curriculum_id) DO UPDATE SET line_id = excluded.line_id, by = excluded.by, at = excluded.at`
-  ).run(cohort.letters, cohort.entry, curriculumId, id, by?.username ?? null, at);
+  chooseForToday(db, cohort, curriculumId, id, by, at, today);
   return { lineId: id, cut: true, from: followed ? { id: followed.id, name: followed.name } : null };
+}
+
+/** Writes line `lineId` as the line of the stretch that holds today: into its row, or as the class's first row, which holds from the start. Earlier stretches are not touched (line-takeover design 4). */
+function chooseForToday(db, cohort, curriculumId, lineId, by, at, today) {
+  const held = classLineRow(db, cohort, curriculumId, today);
+  if (held === null) db.prepare("INSERT INTO class_line (letters, entry, curriculum_id, line_id, by, at) VALUES (?, ?, ?, ?, ?, ?)").run(cohort.letters, cohort.entry, curriculumId, lineId, by?.username ?? null, at);
+  else if (!hasStretches(db)) db.prepare("UPDATE class_line SET line_id = ?, by = ?, at = ? WHERE letters = ? AND entry = ? AND curriculum_id = ?").run(lineId, by?.username ?? null, at, cohort.letters, cohort.entry, curriculumId);
+  else db.prepare("UPDATE class_line SET line_id = ?, by = ?, at = ? WHERE letters = ? AND entry = ? AND curriculum_id = ? AND from_date = ?").run(lineId, by?.username ?? null, at, cohort.letters, cohort.entry, curriculumId, held.from_date);
 }
 
 /** How many ticks of gradebook columns, tests and results name competence `id`. */
@@ -467,22 +546,234 @@ function lossOf(db, own, target) {
  * with `confirm` the copy goes with what only it held, and the class follows
  * the line. No entry of a lesson log and no gradebook column changes.
  */
-export function followLine(db, cohort, curriculumId, lineId, { confirm = false } = {}, by = null) {
+export function followLine(db, cohort, curriculumId, lineId, { confirm = false, today = viennaToday() } = {}, by = null) {
   if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
   const target = teachersLine(db, lineId);
   if (target.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
-  const followed = effectiveLine(db, cohort, curriculumId);
+  const followed = effectiveLine(db, cohort, curriculumId, today);
   const own = followed && followed.name === null ? followed : null;
   if (own && confirm !== true) return { followed: false, line: lineView(db, target), loses: lossOf(db, own, target) };
   return inTransaction(db, () => {
     const loses = own ? lossOf(db, own, target) : null;
-    db.prepare(
-      `INSERT INTO class_line (letters, entry, curriculum_id, line_id, by, at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (letters, entry, curriculum_id) DO UPDATE SET line_id = excluded.line_id, by = excluded.by, at = excluded.at`
-    ).run(cohort.letters, cohort.entry, curriculumId, lineId, by?.username ?? null, now());
+    chooseForToday(db, cohort, curriculumId, lineId, by, now(), today);
     if (own) db.prepare("DELETE FROM line WHERE id = ?").run(own.id);
     return { followed: true, line: lineView(db, target), ...(loses ? { lost: loses } : {}) };
   });
+}
+
+// ------------------------------------------------- a change from a day on
+
+const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The day a change of line may hold from, checked (line-takeover design 3):
+ * refused after `today`, on or before the day `after` (the day the stretch
+ * before it began, empty for "from the start"), and in a closed school year.
+ * A day before lessons already held is accepted: facts keep their own day.
+ * Each refusal carries the field `from`.
+ */
+function checkedDay(db, date, after, today) {
+  const refused = (Kind, key, params = {}) => {
+    const error = new Kind(key, params);
+    error.field = "from";
+    return error;
+  };
+  if (typeof date !== "string" || !isoDay.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw refused(InvalidInputError, "exam.errors.takeover.day");
+  if (date > today) throw refused(InvalidInputError, "exam.errors.takeover.future", { date: dateParam(today) });
+  if (after !== "" && date <= after) throw refused(ConflictError, "exam.errors.takeover.behind", { date: dateParam(after) });
+  const closed = db.prepare("SELECT name FROM school_year WHERE closed_at IS NOT NULL AND starts_on <= ?1 AND ends_on >= ?1").get(date);
+  if (closed) throw refused(ConflictError, "exam.errors.takeover.closedYear", { year: closed.name });
+  return date;
+}
+
+/**
+ * Checks the day `date` as a change of the class's line would (`checkedDay`),
+ * without changing anything: what the comparison asks before a change, so a
+ * day that would be refused is refused there too. Answers the day.
+ */
+export function checkChangeDay(db, cohort, curriculumId, date, today = viennaToday()) {
+  return checkedDay(db, date, classLineRow(db, cohort, curriculumId, today)?.from_date ?? "", today);
+}
+
+/**
+ * Closes the stretch of the class that holds today, because another begins
+ * (line-takeover design 2): from now on it is a copy of the class that
+ * nothing changes any more. A line the class followed, chosen or the default,
+ * is copied as it stands; the class's own copy stays and is closed; a class
+ * that followed none gets an empty copy, so that there was a stretch. A class
+ * without a row gets its first one, from the start. Inside the caller's
+ * transaction. Answers the closed copy's id.
+ */
+function closeStretch(db, cohort, curriculumId, by, at, today) {
+  const held = classLineRow(db, cohort, curriculumId, today);
+  const followed = effectiveLine(db, cohort, curriculumId, today);
+  if (followed && followed.name === null) {
+    db.prepare("UPDATE line SET closed_at = ? WHERE id = ?").run(at, followed.id);
+    return followed.id;
+  }
+  // No `cut_at`: the class was never cut loose for this copy, which marks it as made here (`madeByClosing`).
+  const id = Number(
+    db
+      .prepare("INSERT INTO line (curriculum_id, class_letters, class_entry, copied_from, copied_from_name, closed_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(curriculumId, cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
+  );
+  if (followed) copyHeld(db, followed.id, id);
+  // Who chose the line of that stretch, and when, stays with its row.
+  if (held === null) db.prepare("INSERT INTO class_line (letters, entry, curriculum_id, from_date, line_id, by, at) VALUES (?, ?, ?, '', ?, NULL, ?)").run(cohort.letters, cohort.entry, curriculumId, id, at);
+  else db.prepare("UPDATE class_line SET line_id = ? WHERE letters = ? AND entry = ? AND curriculum_id = ? AND from_date = ?").run(id, cohort.letters, cohort.entry, curriculumId, held.from_date);
+  return id;
+}
+
+/**
+ * Lets the class over the years `cohort` follow the teachers' line `lineId`
+ * of curriculum `curriculumId` from the day `date` on (`line-takeover`, "A
+ * class's line holds from a day", design 4): the stretch that holds today
+ * ends the day before and stays as it stood (`closeStretch`), and a new one
+ * begins. Nothing is lost, so nothing is confirmed: no lesson, no column, no
+ * tick and no copy of the class goes.
+ *
+ * Refused for a day a change does not accept (`checkedDay`), and for the line
+ * that already holds. `today` is the check's own day. Answers `{ changed:
+ * true, from, line, stretches }`.
+ */
+export function changeLineFrom(db, cohort, curriculumId, lineId, date, by = null, { today = viennaToday() } = {}) {
+  if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
+  if (!hasStretches(db)) throw new NotFoundError("exam.errors.lines.none");
+  const target = teachersLine(db, lineId);
+  if (target.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  const held = classLineRow(db, cohort, curriculumId, today);
+  const day = checkedDay(db, date, held?.from_date ?? "", today);
+  if (effectiveLineId(db, cohort, curriculumId, today) === lineId) throw new ConflictError("exam.errors.takeover.same", { name: target.name });
+  return inTransaction(db, () => {
+    const at = now();
+    closeStretch(db, cohort, curriculumId, by, at, today);
+    db.prepare("INSERT INTO class_line (letters, entry, curriculum_id, from_date, line_id, by, at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(cohort.letters, cohort.entry, curriculumId, day, lineId, by?.username ?? null, at);
+    return { changed: true, from: day, line: lineView(db, target), stretches: stretchesOf(db, cohort, curriculumId) };
+  });
+}
+
+/** The last change of the class's line in the curriculum: `{ rows, last, before }`, the rows of `class_line` and the two the change lies between. Refused for a class with one stretch. */
+function lastChange(db, cohort, curriculumId) {
+  if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
+  const rows = hasStretches(db) ? stretchRows(db, cohort, curriculumId) : [];
+  if (rows.length < 2) throw new ConflictError("exam.errors.takeover.noChange");
+  return { rows, last: rows.at(-1), before: rows.at(-2) };
+}
+
+/**
+ * Moves the day of the last change of the class's line to `date`
+ * (`line-takeover`, "The last change of line can be corrected", design 5),
+ * within the limits a change has, reckoned against the stretch before it.
+ * Nothing else changes: the closed copy stays as it stood when the change was
+ * made. Answers `{ moved, from, stretches }`, `moved` false for the day it
+ * has.
+ */
+export function moveLineChange(db, cohort, curriculumId, date, by = null, { today = viennaToday() } = {}) {
+  const { last, before } = lastChange(db, cohort, curriculumId);
+  const day = checkedDay(db, date, before.from_date, today);
+  if (day !== last.from_date) {
+    db.prepare("UPDATE class_line SET from_date = ?, by = ?, at = ? WHERE letters = ? AND entry = ? AND curriculum_id = ? AND from_date = ?").run(day, by?.username ?? null, now(), cohort.letters, cohort.entry, curriculumId, last.from_date);
+  }
+  return { moved: day !== last.from_date, from: day, stretches: stretchesOf(db, cohort, curriculumId) };
+}
+
+/** The competences only the lines `lineIds` hold among all lines: what goes when those lines go. `[{ id, name, ticks }]`. */
+function onlyHeldBy(db, lineIds) {
+  if (lineIds.length === 0) return [];
+  const marks = lineIds.map(() => "?").join(", ");
+  return db
+    .prepare(
+      `SELECT h.competence_id AS id, MIN(h.name) AS name FROM line_competence h
+       WHERE h.line_id IN (${marks}) AND NOT EXISTS (SELECT 1 FROM line_competence o WHERE o.competence_id = h.competence_id AND o.line_id NOT IN (${marks}))
+       GROUP BY h.competence_id ORDER BY MIN(h.position), h.competence_id`
+    )
+    .all(...lineIds, ...lineIds)
+    .map((row) => ({ id: row.id, name: row.name, ticks: columnTickCount(db, row.id) }));
+}
+
+/**
+ * Takes the last change of the class's line back (`line-takeover`, "The last
+ * change of line can be corrected", design 5): the last stretch goes, and
+ * the one before it holds until today again.
+ *
+ * That stretch's closed copy goes and the class follows the line it was
+ * copied from again, when the copy was made by the change from a teachers'
+ * line that still exists; a class that followed the default line without
+ * choosing it follows the default line again. Else - the stretch was the
+ * class's own planning, or its line is gone - the copy is opened again and
+ * the class is planned for itself on it.
+ *
+ * Something can go with it: the class's own copy of the last stretch, when
+ * it was planned for itself since the change, and a competence only a copy
+ * that goes still holds, with its ticks on gradebook columns and results.
+ * Then nothing changes without `confirm`, and the answer is `{ takenBack:
+ * false, loses }` (`lossOf`, its `competences` all that go). Else `{
+ * takenBack: true, follows, stretches }` with what the class follows then
+ * (`classLineOf`).
+ */
+export function takeBackLineChange(db, cohort, curriculumId, { confirm = false, today = viennaToday() } = {}) {
+  const { last, before } = lastChange(db, cohort, curriculumId);
+  const read = db.prepare("SELECT * FROM line WHERE id = ?");
+  const lastLine = read.get(last.line_id);
+  const copy = read.get(before.line_id);
+  const source = madeByClosing(copy) && copy.copied_from !== null ? (read.get(copy.copied_from) ?? null) : null;
+  // The copy goes when it only stood in for a line that is still there, or for no line at all.
+  const back = madeByClosing(copy) && (source !== null || copy.copied_from_name === null) && db.prepare("SELECT COUNT(*) AS n FROM class_line WHERE line_id = ?").get(copy.id).n === 1;
+  const own = lastLine.name === null ? lastLine : null;
+  const going = [...(own ? [own.id] : []), ...(back ? [copy.id] : [])];
+  const competences = onlyHeldBy(db, going);
+  if ((own || competences.length > 0) && confirm !== true) {
+    const loss = own ? lossOf(db, own, back && source ? source : copy) : { places: [], blocks: [] };
+    return { takenBack: false, loses: { ...loss, competences } };
+  }
+  return inTransaction(db, () => {
+    const key = [cohort.letters, cohort.entry, curriculumId];
+    db.prepare("DELETE FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ? AND from_date = ?").run(...key, last.from_date);
+    if (own) db.prepare("DELETE FROM line WHERE id = ?").run(own.id);
+    // Opened again, the copy is the class's own planning: cut loose now, where it was a line's copy until here.
+    if (!back) db.prepare("UPDATE line SET closed_at = NULL, cut_at = COALESCE(cut_at, ?) WHERE id = ?").run(now(), copy.id);
+    else {
+      // A first stretch on the default line was no choice: the class follows the default line again, whatever it becomes.
+      const chosen = source !== null && !(before.from_date === "" && before.by === null && defaultLineId(db, curriculumId) === source.id);
+      if (chosen) db.prepare("UPDATE class_line SET line_id = ? WHERE letters = ? AND entry = ? AND curriculum_id = ? AND from_date = ?").run(source.id, ...key, before.from_date);
+      // Its row, where it still points to the copy, goes with the copy.
+      db.prepare("DELETE FROM line WHERE id = ?").run(copy.id);
+    }
+    return { takenBack: true, follows: classLineOf(db, cohort, curriculumId, today), stretches: stretchesOf(db, cohort, curriculumId), ...(competences.length > 0 || own ? { lost: { competences } } : {}) };
+  });
+}
+
+/**
+ * Runs `change()`, a change of the class's stretches in a curriculum - a
+ * change of line from a day on, or its day moved -, so that it can be undone:
+ * `{ answer, restore }`, `restore` null when nothing changed. Undo puts the
+ * rows of `class_line` back with their days, takes away the copy the change
+ * made and opens the class's own copy it closed (design 5). Refused once the
+ * class's stretches or its copies changed again.
+ */
+export function withStretchChange(db, cohort, curriculumId, change) {
+  const read = () => ({
+    rows: db.prepare("SELECT * FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ? ORDER BY from_date").all(cohort.letters, cohort.entry, curriculumId).map((row) => ({ ...row })),
+    copies: db.prepare("SELECT id, closed_at FROM line WHERE curriculum_id = ? AND class_letters = ? AND class_entry = ? ORDER BY id").all(curriculumId, cohort.letters, cohort.entry).map((row) => ({ ...row })),
+  });
+  const before = read();
+  const answer = change();
+  const after = JSON.stringify(read());
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  const restore = () => {
+    if (JSON.stringify(read()) !== after) throw new ConflictError("exam.errors.undo.changed");
+    inTransaction(db, () => {
+      db.prepare("DELETE FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ?").run(cohort.letters, cohort.entry, curriculumId);
+      const kept = new Map(before.copies.map((copy) => [copy.id, copy.closed_at]));
+      for (const { id } of read().copies) {
+        if (kept.has(id)) db.prepare("UPDATE line SET closed_at = ? WHERE id = ?").run(kept.get(id), id);
+        else db.prepare("DELETE FROM line WHERE id = ?").run(id);
+      }
+      const there = db.prepare("SELECT 1 FROM line WHERE id = ?");
+      for (const row of before.rows) if (there.get(row.line_id)) putRow(db, "class_line", row);
+    });
+  };
+  return { answer, restore };
 }
 
 // --------------------------------------------------------------------- Undo
@@ -529,17 +820,20 @@ function putRow(db, table, row, { ignore = false } = {}) {
  * takes the copy away, and the class follows what it followed. Refused once
  * the line was changed again.
  */
-export function withLineChange(db, target, change, by = null) {
+export function withLineChange(db, target, change, by = null, today = viennaToday()) {
   return inTransaction(db, () => {
     let cut = null;
     let lineId = target.lineId ?? null;
     let chosen = null;
     if (lineId === null) {
-      chosen = classLineRow(db, target.cohort, target.curriculumId);
-      const loose = cutLoose(db, target.cohort, target.curriculumId, by);
+      // The row of the stretch that holds today, with its day: what Undo of the cut puts back.
+      chosen = classLineRow(db, target.cohort, target.curriculumId, today);
+      const loose = cutLoose(db, target.cohort, target.curriculumId, by, today);
       lineId = loose.lineId;
       if (loose.cut) cut = loose.from ?? { id: null, name: null };
     }
+    // A stretch that ended is nobody's to change (`line-takeover`).
+    refuseClosedLine(db, lineId);
     const before = heldBy(db, lineId);
     const ticksBefore = gradebookTicksOf(db, lineId);
     const answer = change(lineId);

@@ -28,7 +28,7 @@
  * in `lines.js`); nothing here asks.
  */
 
-import { classesOfCohort, currentYear, InvalidInputError, NotFoundError, now, ConflictError } from "./classes.js";
+import { classesOfCohort, currentYear, dateParam, InvalidInputError, NotFoundError, now, ConflictError } from "./classes.js";
 
 /** Whether the database holds the places of lines yet (migration 068). */
 export function hasClassLayer(db) {
@@ -48,6 +48,30 @@ export const columnOf = ({ grade, semester }) => grade * 2 + semester;
 
 /** A grade and semester as every answer writes them, `4 SS`: never `4.2`, which is how legal competences are numbered. */
 export const semesterLabel = ({ grade, semester }) => `${grade} ${semester === 1 ? "WS" : "SS"}`;
+
+/** The day before the ISO day `date`. */
+export const dayBefore = (date) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Refuses a write into line `lineId` when it is the closed copy of a stretch
+ * of a class that ended (`line-takeover`, "A stretch that ended stays as it
+ * was", migration 070): the refusal names the day the stretch ended, in
+ * `params.date` and as `until`. Every write that takes a line's id asks it.
+ */
+export function refuseClosedLine(db, lineId) {
+  const line = Number.isInteger(lineId) ? db.prepare("SELECT * FROM line WHERE id = ?").get(lineId) : null;
+  if (!line || line.closed_at === null || line.closed_at === undefined) return;
+  const next = db
+    .prepare(
+      `SELECT MIN(n.from_date) AS day FROM class_line r JOIN class_line n ON n.letters = r.letters AND n.entry = r.entry AND n.curriculum_id = r.curriculum_id AND n.from_date > r.from_date
+       WHERE r.line_id = ?`
+    )
+    .get(lineId)?.day;
+  const until = next ? dayBefore(next) : line.closed_at.slice(0, 10);
+  const error = new ConflictError("exam.errors.takeover.ended", { date: dateParam(until) });
+  error.until = until;
+  throw error;
+}
 
 // ---------------------------------------------------------------- the places
 
@@ -145,6 +169,7 @@ function taughtIn(db, curriculumId, grade, programmeId = null) {
 function lineAndBlock(db, lineId, blockId, programmeId) {
   const line = Number.isInteger(lineId) ? db.prepare("SELECT id, curriculum_id FROM line WHERE id = ?").get(lineId) : null;
   if (!line) throw new NotFoundError("exam.errors.lines.none");
+  refuseClosedLine(db, lineId);
   const block = blockRow(db, blockId);
   if (block.curriculum_id !== line.curriculum_id) throw new NotFoundError("exam.errors.curriculum.noBlock");
   if (programmeId !== null && programmeId !== undefined && lessonsIn(db, programmeId, block.curriculum_id) === null) throw new NotFoundError("exam.errors.curriculum.noBlock");

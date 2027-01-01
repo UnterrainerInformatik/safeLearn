@@ -33,8 +33,8 @@ each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
 2. ~~Block and KK are linked only through ticks on pages~~ (UC-T3). Closed by `curriculum-lines` (2027-01-01): a block covers KKs in a line, a KK is entered at a block, and a tick is accepted only for what the item's block covers.
 3. **The FV's work has half its place** (UC-F3). The FV's plan is a line, and one line per subject is the default (`curriculum-lines`). Blocks for everybody that stand in no standard came with `subject-blocks`. Still missing: FV as a role.
 4. ~~One line per subject~~ (UC-F3, UC-T1). Closed by `curriculum-lines`: lines per subject with owners, copied freely; a class follows one and is cut loose by its first change of its own.
-5. **A class's layer has no time** (UC-O2). A takeover cannot change the future and keep the past.
-6. **No comparison of what a class had with what a line expects** (UC-O3).
+5. ~~A class's layer has no time~~ (UC-O2). Closed by `line-takeover` (2027-01-01): a class's line holds from a day, an ended stretch stays as it stood and takes no change, and the board shows each semester by the line that held in it.
+6. ~~No comparison of what a class had with what a line expects~~ (UC-O3). Closed by `line-takeover`: per GK what the class had against what the line expects, and the blocks open, held already and not taught by the line; on the board and over MCP.
 7. **One regulation per curriculum** (UC-F1). Decided: side by side, by the year a class started in. Missing: all of it, and with it the question what the KKs, the blocks and the templates of a subject do when its GKs come twice.
 8. **No guided redistribution of KKs after a new regulation** (UC-F1).
 9. **The board shows GKs only through blocks** (UC-F2).
@@ -59,7 +59,8 @@ start date on a class.
 - ~~What becomes of the ticks on pages~~ Answered with `curriculum-lines`: they stay as a detail below the link, per line, and only for what the block covers.
 - **Offers and what is owed:** if a block holds offers and each teacher plans only some, which pages count for "what is missing" and for the KKs a course owes: the ticks on every page of the block, or on those the course planned?
 - **Versions of the regulation** (proposal of Claude after the research below, not decided): the GKs of a subject get a version with the starting year it holds from; a class reads the version of its starting year; an amendment that holds at once for all years replaces within the version. KKs, blocks and templates stay one set per subject and say per version which GK they belong to.
-- **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?
+- ~~Takeover: a date on the class's layer~~ Answered with `line-takeover`: the date is needed and is there. Held lessons and assessments are never moved; what a later line says of them is what the date keeps apart.
+- ~~A student over the years~~ Decided with `line-takeover`: a student's assessments of earlier school years count in a later course of the same curriculum, by the username, whatever class they were made in ("früher beurteilt", with year and class, never a value). It rests on a username never being given to another person.
 - **Students' progress:** the students' plan hides what was held, on purpose. Does "Fortschritt" mean the class's progress (then that decision is reversed), the student's own, or both?
 - **Students' calendar:** a page in the app over all subjects, or also a feed for their own calendar?
 - ~~KK at a block~~ Answered with `curriculum-lines`: a direct link from block to KK, in the line.

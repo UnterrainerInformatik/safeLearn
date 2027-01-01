@@ -446,6 +446,11 @@ describe("the endpoint", () => {
       assert.ok(reading.includes("list_lines"));
       for (const name of ["create_line", "update_line", "delete_line", "set_default_line", "rename_curriculum", "set_block_competences", "set_line_block", "set_class_line", "set_class_block", "set_competences"]) assert.ok(changing.includes(name), `${name} changes data`);
       for (const name of ["delete_line", "set_class_line", "set_competences"]) assert.ok(undone.includes(name), `${name} cannot be undone`);
+      // A change of line with a day (line-takeover): the comparison only reads, the corrections change data, and taking a change back cannot be undone.
+      assert.ok(reading.includes("compare_class_line"));
+      for (const name of ["move_class_line_change", "take_back_class_line_change"]) assert.ok(changing.includes(name), `${name} changes data`);
+      assert.ok(undone.includes("take_back_class_line_change") && !undone.includes("move_class_line_change"));
+      assert.match(instructions, /A class's line holds from a day[^\n]*compare_class_line first/);
       // Offered blocks (subject-blocks): the three tools change data, removing one and the way out of the standard cannot be undone, and the instructions say what `use` does.
       for (const name of ["create_block", "update_block", "delete_block"]) assert.ok(changing.includes(name), `${name} changes data`);
       for (const name of ["update_block", "delete_block"]) assert.ok(undone.includes(name), `${name} cannot be undone`);

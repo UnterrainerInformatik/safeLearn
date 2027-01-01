@@ -464,12 +464,12 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       description:
         "Replaces the competences one block of a curriculum covers in a line (German Vorlage) by `competences`, ids of competences of that line; an empty list removes them all. What a block covers is what it carries: a class owes the competences of the blocks it is taught, " +
         "and only a competence a block covers can be ticked on the block's pages and online tests. Name the line by `lineId`, or the planning of one class by `classId` - a class that still follows a line is cut loose by the call (`cutLoose`), the line stays as it is. " +
-        "The same right as set_competences. A block of another curriculum and a competence the line does not hold are refused. A competence the block covers no more loses its ticks on the block's pages and online tests in the line, but for a page another block holds that still covers it. " +
+        "The same right as set_competences. A block of another curriculum and a competence the line does not hold are refused; so is, for a class that changed its line from a day on, a block that stands in a semester of an earlier line - the answer names the day that stretch ended. A competence the block covers no more loses its ticks on the block's pages and online tests in the line, but for a page another block holds that still covers it. " +
         "Answers `line`, `blockId`, `competences`, what the block covers then, and `ticks`, the number of ticks that went. Show the teacher what you will write before you call it.",
       inputSchema: { ...layerArgs, blockId: id("block"), competences: z.array(z.number().int().positive()).describe("The ids of every competence the block covers; empty for none.") },
       annotations: { ...writes, idempotentHint: true },
       handler: async ({ blockId, competences, lineId, classId }, req) => {
-        const written = await address.write(req, { lineId, classId, curriculumId: classId === undefined ? undefined : curriculumOfBlock(db, blockId) }, (line) => setBlockCompetences(db, line, blockId, competences));
+        const written = await address.write(req, { lineId, classId, curriculumId: classId === undefined ? undefined : curriculumOfBlock(db, blockId) }, (line) => setBlockCompetences(db, line, blockId, competences), { blockId });
         return { line: written.line, ...(written.cutLoose === undefined ? {} : { cutLoose: written.cutLoose }), ...written.answer };
       },
     }),

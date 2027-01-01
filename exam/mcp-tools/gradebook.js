@@ -206,7 +206,10 @@ export function gradebookTools(db, { tool, seen }) {
         "its `competences` where it has its own in place of the column's. `missing`, only in an open school year and the same in either semester: " +
         "`students`, by username the ids of the competences in which this student has no result though the course assessed them in a column that is " +
         "no exam, `notAssessed`, the ids the course has not assessed yet, and `coveredEarlier`, the ids only pages and online tests carry that the course did before this school year " +
-        "(set_done_earlier): told as covered earlier, missed by nobody, and counted as assessed in `legalCoverage`, which names them as `earlier`. Where the curriculum holds legal competences, `legalCompetences` " +
+        "(set_done_earlier): told as covered earlier, missed by nobody, and counted as assessed in `legalCoverage`, which names them as `earlier`. " +
+        "Results of earlier school years count: `assessedEarlier` lists the competences the course owes that no column of it assesses and that a column of this class assessed in an earlier school year, each with `id`, `year` (`2026/27`) and `class` - told instead of not assessed, and missed only by the students without a result of their own. " +
+        "`studentsEarlier`, by username, names the competences a student is assessed in by a result of an earlier school year and not in the course - in any class, so a student who repeats brings theirs along and one who joined later has none -, each with `id`, `year` and `class`, and never a value, points or note of that result. " +
+        "`students` and `legalCoverage` count both; the coverage names the competences that count by an earlier school year as `earlierYear`. Where the curriculum holds legal competences, `legalCompetences` " +
         "lists them (`id`, `number`, `name`, `description`, `subjectMatter`, `source`, `semester`) and `legalCoverage`, only in an open school " +
         "year, says how far each is covered: `course`, per legal competence its `state` - `all`, `some` or `none` of its competences assessed " +
         "in the course, or `empty` when it has none - with the ids `assessed` and `open`, and `students`, by username the same counting the " +
@@ -223,7 +226,7 @@ export function gradebookTools(db, { tool, seen }) {
           : "") +
         handoutNote +
         " To read only a course's columns - their kind, name, date, handout, `dueFollows` - send `students: false`: the answer " +
-        "then has no `missing.students`, no `legalCoverage.students`, no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
+        "then has no `missing.students`, no `missing.studentsEarlier`, no `legalCoverage.students`, no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
         "handout carries `handoutSuggestion` when exactly one homework page of the course's lesson plan matches its name: " +
         "after asking the teacher, set it with update_column's `handout`; the lesson plan's planned homework of that page is " +
         "then no longer shown.",

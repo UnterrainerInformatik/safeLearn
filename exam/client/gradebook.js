@@ -616,7 +616,7 @@ class GradebookView extends ExamElement {
     this.missing = overview.missing ?? null;
     this.missingMarks = new Map();
     this.notAssessed = this.missing ? notAssessedLine(this.competences) : null;
-    this.notAssessed?.show(this.missing.notAssessed, overview.legalCoverage?.course, this.missing.coveredEarlier);
+    this.notAssessed?.show(this.missing.notAssessed, overview.legalCoverage?.course, this.missing.coveredEarlier, this.missing.assessedEarlier);
     const groups = [
       ...course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) })),
       // The exams: a group that is no category, after the last one (grade-mean-categories D12).
@@ -673,8 +673,8 @@ class GradebookView extends ExamElement {
         const { missing, legalCoverage } = await examApi(`/courses/${this.resolvedId}/missing-competences`);
         if (!missing) return;
         this.missing = missing;
-        for (const [username, mark] of this.missingMarks) mark.show(missing.students[username]);
-        this.notAssessed?.show(missing.notAssessed, legalCoverage?.course, missing.coveredEarlier);
+        for (const [username, mark] of this.missingMarks) mark.show(missing.students[username], missing.studentsEarlier?.[username]);
+        this.notAssessed?.show(missing.notAssessed, legalCoverage?.course, missing.coveredEarlier, missing.assessedEarlier);
       } catch {
         // What was saved is saved; the marks follow the next time the sheet loads.
       }
@@ -1030,7 +1030,7 @@ class GradebookView extends ExamElement {
     );
     const missing = this.missing ? missingMark(this.competences) : null;
     if (missing) {
-      missing.show(this.missing.students[row.username]);
+      missing.show(this.missing.students[row.username], this.missing.studentsEarlier?.[row.username]);
       this.missingMarks.set(row.username, missing);
     }
     const nameCell = h("td", { class: "sl-exam-name" }, personLabel(row, { name: nameLink }), missing);

@@ -12097,6 +12097,8 @@ a.sl-exam-grade-link:hover {
   --sl-exam-board-late: #9a4a00;
   /* A subject without a colour family. */
   --sl-exam-board-plain: #5f6670;
+  /* A semester an earlier line of the class draws (line-takeover). */
+  --sl-exam-board-earlier: #f7f5f0;
 }
 
 .dark-mode {
@@ -12105,6 +12107,7 @@ a.sl-exam-grade-link:hover {
   --sl-exam-board-open: #14263b;
   --sl-exam-board-late: #f0a858;
   --sl-exam-board-plain: #5f6670;
+  --sl-exam-board-earlier: #201f1c;
 }
 
 .sl-exam-board-page {
@@ -13024,6 +13027,219 @@ a.sl-exam-grade-link:hover {
   left: 9em;
   max-width: 60ch;
   margin: 0;
+}
+
+/* ---- A class's line from a day (line-takeover) --------------------------
+   A semester an earlier line of the class draws: it names that line, its
+   bricks are that line's and take no change. Quieter than the semesters of
+   today's line, and told apart by the name, not by the tint alone. */
+.sl-exam-board-cell.is-earlier:not(.is-off) {
+  background: var(--sl-exam-board-earlier);
+}
+
+.sl-exam-board-earlier-line {
+  display: block;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+#markdown-content .sl-exam-board-brick.is-earlier {
+  /* No button, so it sizes by its content box unless told: it keeps inside its cell as a brick does. */
+  box-sizing: border-box;
+  border-style: dashed;
+  cursor: default;
+}
+
+.sl-exam-board-marker.is-left.is-earlier {
+  margin-top: var(--sl-exam-space-2);
+}
+
+.sl-exam-board-of-line {
+  padding: 0 3px;
+  border: 1px dashed var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
+}
+
+#markdown-content .sl-exam-board-competence.is-earlier {
+  border-style: dashed;
+  color: var(--sl-exam-text-quiet);
+}
+
+/* A drop a semester of an earlier line refuses: no slot, and the pointer says so. */
+.sl-exam-board-cell.is-drop-refused {
+  outline: 1px dashed var(--sl-exam-danger);
+  outline-offset: -1px;
+  cursor: not-allowed;
+}
+
+/* A change of line: a rule down the cell at its day, and a flag with the day above the bricks. */
+.sl-exam-board-cell.has-change {
+  position: relative;
+  padding-top: 1.9em;
+}
+
+.sl-exam-board-change-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 2px dashed var(--sl-exam-text);
+  pointer-events: none;
+}
+
+#markdown-content button.sl-exam-board-change {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  left: 2px;
+  z-index: 2;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid var(--sl-exam-text);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-size: var(--sl-exam-text-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.sl-exam-board-change svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+}
+
+#markdown-content button.sl-exam-board-change:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+/* At the row's head: what is open from the takeover. */
+.sl-exam-board-open-count {
+  display: block;
+  margin-top: 2px;
+  color: var(--sl-exam-board-late);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.sl-exam-board-open-count svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+}
+
+/* In the sheet: the history, the choice of the day, the comparison. */
+#markdown-content .sl-exam-board-sheet h4 {
+  margin: var(--sl-exam-space-3) 0 var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-board-history > li {
+  padding: var(--sl-exam-space-1) 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#markdown-content .sl-exam-board-when {
+  display: grid;
+  gap: var(--sl-exam-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#markdown-content .sl-exam-board-when legend {
+  padding: 0;
+}
+
+.sl-exam-board-when-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+}
+
+.sl-exam-board-when-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-board-comparison {
+  display: grid;
+  gap: var(--sl-exam-space-1);
+  min-width: 0;
+  /* Framed as the question of the way back is: one thing that is read together. */
+  padding: var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+}
+
+.sl-exam-board-comparison:empty {
+  display: none;
+}
+
+#markdown-content .sl-exam-board-comparison h4:first-child {
+  margin-top: 0;
+}
+
+#markdown-content .sl-exam-board-comparison p {
+  margin: 0;
+}
+
+.sl-exam-board-comparison .is-late,
+.sl-exam-board-compared-words .is-late {
+  color: var(--sl-exam-board-late);
+  font-weight: 600;
+}
+
+.sl-exam-board-compared summary {
+  cursor: pointer;
+}
+
+.sl-exam-board-compared-words {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
+.sl-exam-board-compared-side {
+  margin: var(--sl-exam-space-2) 0 0 var(--sl-exam-space-3);
+}
+
+#markdown-content .sl-exam-board-compared-side .sl-exam-board-list > li {
+  padding: var(--sl-exam-space-1) 0;
+  border: 0;
+}
+
+.sl-exam-board-open-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  margin-top: var(--sl-exam-space-1);
+}
+
+#markdown-content .sl-exam-board-sheet .sl-exam-board-open-place .sl-exam-board-select {
+  width: auto;
+}
+
+.sl-exam-board-correct {
+  margin-top: var(--sl-exam-space-3);
 }
 
 .sl-exam-plan-board-link {

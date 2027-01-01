@@ -34,6 +34,7 @@ import { courseOverview, deleteColumn, getColumn, readScale, resultsOf } from ".
 import { startAttempt, submitAttempt } from "../exam/attempts.js";
 import { listen } from "../exam/live.js";
 import { examTools } from "../exam/mcp-tools/index.js";
+import { viennaToday } from "../exam/classes.js";
 import { formatVersion } from "../exam/question-import.js";
 import { defaultLine, enterLessons, enterTeacher, saveAt, wholeView } from "./exam-fixtures.js";
 import { addQuestions, mondays, openPlanned, pages as gradedPages, periods as gradedPeriods, plannedSchool, pool } from "./planned-fixtures.js";
@@ -608,11 +609,11 @@ describe("the column tools", () => {
     assert.deepEqual(exam.competences, { inherited: [], own: [one, two] });
     await call("set_results", { columnId: exam.id, results: [{ username: "anna", percent: 20 }] });
     const before = await read();
-    assert.deepEqual(before.missing, { notAssessed: [three], coveredEarlier: [], students: { ben: [one, two] } }, "Who is missing what");
+    assert.deepEqual(before.missing, { notAssessed: [three], coveredEarlier: [], assessedEarlier: [], students: { ben: [one, two] }, studentsEarlier: {} }, "Who is missing what");
     assert.deepEqual(before.competences.map(({ number, name, semester }) => [number, name, semester]), [[1, "Explain", "first"], [2, "Design", "first"], [3, "Secure", "year"]]);
     assert.deepEqual(before.columns.find((column) => column.id === exam.id).competences, { inherited: [], own: [one, two] });
     const without = await read({ students: false });
-    assert.deepEqual([without.missing, without.competences.length, without.students], [{ notAssessed: [three], coveredEarlier: [] }, 3, undefined]);
+    assert.deepEqual([without.missing, without.competences.length, without.students], [{ notAssessed: [three], coveredEarlier: [], assessedEarlier: [] }, 3, undefined]);
 
     // An oral exam with competences.
     const oral = await call("create_column", { courseId: own.id, kind: "teacherexam", date: "2026-11-20", competences: [one, two] });
@@ -1523,13 +1524,17 @@ describe("every tool", () => {
         "reschedule_sitting",
         "set_class_line",
         "set_competences",
+        "take_back_class_line_change",
         "undo_import",
         "update_block",
       ]
     );
     // Study programmes and the class's layer (class-curriculum): three read, the writes that replace a whole say so, and taking a block in for one course is gone.
     const hints = (name) => (({ readOnlyHint, destructiveHint, idempotentHint }) => [readOnlyHint, destructiveHint, idempotentHint ?? false])(tools.find((tool) => tool.name === name)?.annotations ?? {});
-    for (const name of ["list_programmes", "get_programme", "get_class_curriculum", "list_lines"]) assert.deepEqual(hints(name).slice(0, 2), [true, false], name);
+    for (const name of ["list_programmes", "get_programme", "get_class_curriculum", "list_lines", "compare_class_line"]) assert.deepEqual(hints(name).slice(0, 2), [true, false], name);
+    // A change of line with a day (line-takeover): moving the day changes data, taking the change back cannot be undone.
+    assert.deepEqual(hints("move_class_line_change"), [false, false, true]);
+    assert.deepEqual(hints("take_back_class_line_change").slice(0, 2), [false, true]);
     for (const name of ["set_programme", "set_class_block", "set_line_block", "set_block_needs", "set_block_competences", "update_line", "set_default_line", "rename_curriculum"]) assert.deepEqual(hints(name), [false, false, true], name);
     assert.deepEqual(hints("create_line"), [false, false, false]);
     // Lines (curriculum-lines): deleting one and dropping a class's own copy cannot be undone; a class's competences are written by set_competences with `classId`.
@@ -2752,5 +2757,53 @@ describe("lines over MCP (curriculum-lines)", () => {
     assert.match(described("delete_line"), /cannot be undone/);
     assert.match(described("set_class_line"), /cannot be brought back/);
     for (const tool of tools) assert.doesNotMatch(tool.description, /set_class_competences/, tool.name);
+  });
+
+  test("a change of line with a day (line-takeover): compared first, changed from a day on, read with its history, its day moved, and taken back", async () => {
+    const day = (offset) => new Date(Date.parse(`${viennaToday()}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+    const [yesterday, today, tomorrow] = [day(-1), day(0), day(1)];
+    const history = async () => (await call("get_class_curriculum", { classId })).subjects.find((subject) => subject.curriculumId === curriculumId).follows.history;
+    const maier = await call("create_line", { curriculumId, name: "Maier", copyOf: standard });
+    const kubernetes = await blockOf("Kubernetes");
+    await call("set_line_block", { lineId: maier.id, blockId: kubernetes.id, grade: 5, semester: 2 });
+
+    // Compared first: for a line and a day, before any change; a class with one stretch had no change.
+    assert.deepEqual(await call("compare_class_line", { classId, curriculumId }), { change: null });
+    const compared = await call("compare_class_line", { classId, curriculumId, lineId: maier.id, from: today });
+    assert.deepEqual([compared.change, Object.keys(compared.blocks), Object.keys(compared.counts)], [{ lineId: maier.id, name: "Maier", date: today, candidate: true }, ["open", "held", "dropped"], ["open", "held", "dropped", "legalOpen"]]);
+    assert.ok(compared.legal.every((each) => Array.isArray(each.had) && Array.isArray(each.expects) && typeof each.covered === "boolean"));
+    assert.deepEqual((await history()).map((each) => [each.from, each.until, each.name, each.ended]), [[null, null, "Standard", false]], "nothing has changed");
+    assert.equal(await status(call("compare_class_line", { classId, curriculumId, lineId: maier.id, from: tomorrow })), 400, "a day a change would not accept");
+    assert.equal(await status(asOther("compare_class_line", { classId, curriculumId })), 404, "a class the caller does not see");
+
+    // A day that is refused stores nothing.
+    assert.equal(await status(call("set_class_line", { classId, curriculumId, lineId: maier.id, from: tomorrow })), 400);
+    assert.equal((await history()).length, 1);
+
+    // Changed from a day on: no `confirm`, two stretches, and the counts of the comparison.
+    const changed = await call("set_class_line", { classId, curriculumId, lineId: maier.id, from: today });
+    const two = [[null, yesterday, "Standard", true], [today, null, "Maier", false]];
+    assert.deepEqual([changed.followed, changed.from, changed.line.name, changed.stretches.map((each) => [each.from, each.until, each.name, each.ended]), Object.keys(changed.counts)], [true, today, "Maier", two, ["open", "held", "dropped", "legalOpen"]]);
+    assert.deepEqual((await history()).map((each) => [each.from, each.until, each.name, each.ended]), two);
+    assert.equal((await history())[0].copiedAt, today, "the earlier stretch says when its copy was made");
+    assert.equal((await call("compare_class_line", { classId, curriculumId })).change.candidate, false, "the last change is compared without a line");
+    assert.equal(await status(call("set_class_line", { classId, curriculumId, lineId: maier.id, from: today })), 409, "the line that already holds");
+    assert.deepEqual((await call("get_curriculum", { curriculumId, classId })).line.id, maier.id);
+
+    // The last change is corrected: its day moved, and taken back.
+    const moved = await call("move_class_line_change", { classId, curriculumId, from: yesterday });
+    assert.deepEqual([moved.moved, moved.from, moved.stretches.map((each) => each.from)], [true, yesterday, [null, yesterday]]);
+    assert.equal(await status(call("move_class_line_change", { classId, curriculumId, from: tomorrow })), 400);
+    assert.equal(await status(asOther("take_back_class_line_change", { classId, curriculumId })), 404);
+    const back = await call("take_back_class_line_change", { classId, curriculumId });
+    assert.deepEqual([back.takenBack, back.follows.line.name, back.stretches.map((each) => [each.from, each.name, each.ended])], [true, "Standard", [[null, "Standard", false]]]);
+    assert.equal(world.db.prepare("SELECT COUNT(*) AS n FROM line WHERE name IS NULL").get().n, 0, "the copy of the earlier stretch is gone");
+    assert.equal(await status(call("take_back_class_line_change", { classId, curriculumId })), 409, "a class that never changed its line");
+
+    const described = (name) => tools.find((tool) => tool.name === name).description;
+    assert.match(described("set_class_line"), /`from` keeps the line followed so far for the time before/);
+    assert.match(described("set_class_line"), /Without `from` the line of the whole stretch that holds today is replaced/);
+    assert.match(described("take_back_class_line_change"), /cannot be undone/);
+    await call("delete_line", { lineId: maier.id });
   });
 });

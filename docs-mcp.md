@@ -172,7 +172,10 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `create_block` | yes | `POST /exam/api/curricula/:id/blocks` with `offered` - adds an offered block (German *Angebot*) to a curriculum, meant for a `grade` and `semester`; every teacher |
 | `update_block` | yes, destructive with `offered` and `confirm`; an offered block every teacher, the school's standard and `offered` an admin | `PATCH /exam/api/curriculum-blocks/:id`, `PUT .../move`, `PUT .../offered` - a block's `title`, `grade` and `semester`; `offered: false` makes an offered block one of the school's standard, `offered: true` the reverse, which answers without `confirm` the lines and classes that would stop teaching it (`stops`) and changes nothing |
 | `delete_block` | yes, destructive; every teacher | `DELETE /exam/api/curriculum-blocks/:id` - removes an offered block; refused while a line or a class takes it, naming them, and for a block of the school's standard |
-| `set_class_line` | yes, destructive with `confirm` | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line` - lets a class follow a line of one curriculum; for a class planned for itself it answers, without `confirm`, what the class would lose and changes nothing, and with `confirm` drops the class's copy; the same right as `set_class_block` |
+| `set_class_line` | yes, destructive with `confirm` | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line` - lets a class follow a line of one curriculum. With `from` (a day) from that day on: the line followed so far stays for the time before, as it stood, nothing is lost and nothing is confirmed; the answer holds the class's stretches and the counts of the comparison. Without `from` for the whole stretch that holds today: for a class planned for itself it answers, without `confirm`, what the class would lose and changes nothing, and with `confirm` drops the class's copy; the same right as `set_class_block` |
+| `compare_class_line` | no | `GET /exam/api/classes/:id/curriculum/subjects/:curriculum/comparison?line=&from=` - the comparison of a takeover: per legal competence what the class had and what the line expects (`assessed`, `ahead`, `open`), and the blocks open, held already and not taught by the line; for a line and a day before a change, or without them for the class's last change; for every teacher who sees the class |
+| `move_class_line_change` | yes | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line/from` - moves the day of the last change of a class's line, within the limits a change has; the same right as `set_class_line` |
+| `take_back_class_line_change` | yes, destructive | `DELETE /exam/api/classes/:id/curriculum/subjects/:curriculum/line/change` - takes the last change of a class's line back; when the class was planned for itself since, it answers without `confirm` what goes and changes nothing; cannot be undone |
 | `set_block_needs` | yes (idempotent), admin | `PUT /exam/api/curriculum-blocks/:id/needs` - the blocks a block needs, as a whole; a circle is refused and named |
 | `set_done_earlier` | yes | `PUT /exam/api/courses/:id/plan/done-earlier` - marks pages and online tests of the course's curriculum, or all of a block, as done earlier in this course, or unmarks them |
 | `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
@@ -275,6 +278,24 @@ afterwards. It is refused in a closed year, for a course without a curriculum, f
 and for graded work the course has created already. What is done earlier is left out of the `lessonPlan` entries a lesson
 shows, and `get_gradebook` tells a competence only such items would assess in `missing.coveredEarlier` instead of
 `missing.notAssessed`; a legal competence's coverage names those it rests on as `earlier`.
+
+**Assessed earlier** (`docs-exam-module.md`, The Gradebook): results of earlier school years count. `get_gradebook`
+tells in `missing.assessedEarlier` the competences the course owes that no column of it assesses and that a column of the
+same class assessed in an earlier school year, each with `id`, `year` and `class`: they are not among
+`missing.notAssessed`, and only the students without a result of their own are missing them. `missing.studentsEarlier`
+names per student what they are assessed in by a result of an earlier school year and not in the course - by their
+username, whatever class the result was made in -, with `year` and `class` and no value, points or note. A legal
+competence's coverage names the competences that count so as `earlierYear`. With `students: false` the answer holds the
+course's part alone; a closed school year tells none of it.
+
+**A class's line holds from a day** (`docs-exam-module.md`, The Curriculum Board): `get_class_curriculum` carries per
+subject `follows.history`, the class's stretches (`from`, `until`, the line or `own`, `copiedFrom`, `ended` with
+`copiedAt`). For a class with more than one stretch it also carries `earlierSemesters` (the semesters an earlier line
+draws), blocks with `ofLine` where such a line drew them, `changes` (the days) and `open`, the blocks today's line
+teaches before the change that the class has not held. `compare_class_line` answers the comparison of a takeover,
+`set_class_line` with `from` makes the change, `move_class_line_change` and `take_back_class_line_change` correct the last
+one. A write into a semester of an earlier line (`set_class_block`, `set_block_competences` with `classId`) is refused
+with the day that stretch ended. Every day is written `YYYY-MM-DD`.
 
 **Grades** (`docs-exam-module.md`, Curricula): a curriculum is one subject over all its grades, 1 to 9. Every block of
 `get_curriculum` and `set_curriculum` carries a `grade` beside its `semester`; `set_curriculum` refuses a block without

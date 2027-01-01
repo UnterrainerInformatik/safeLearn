@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { refusalStatus } from "../exam/actions.js";
 import { createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
@@ -393,6 +393,95 @@ describe("who changes a class's planning (class-curriculum, curriculum-lines)", 
     const admin = await call("put", `${foreign}/blocks/${made.blocks.kubernetes}`, { grade: 5, semester: 1 }, as(people.admin));
     assert.equal(admin.status, 200);
     assert.deepEqual(admin.json.may, { school: true, subjects: [made.curriculum.id] });
+  });
+});
+
+describe("a class's line from a day (line-takeover)", () => {
+  // The summer semester of `2026/27`: for `5ahif` the semesters up to 5 WS are over.
+  beforeEach(() => mock.timers.enable({ apis: ["Date"], now: new Date("2027-03-10T09:00:00Z") }));
+  afterEach(() => mock.timers.reset());
+
+  test("the teacher of the subject compares, changes from a day with Undo, moves the day and takes the change back; earlier semesters are refused", async () => {
+    const made = school();
+    const base = `/classes/${made.a.id}/curriculum`;
+    const subject = `${base}/subjects/${made.curriculum.id}`;
+    const maier = (await call("post", `/curricula/${made.curriculum.id}/lines`, { name: "Maier", copyOf: made.line })).json.id;
+    const history = async (who) => (await call("get", base, undefined, who)).json.subjects[0].follows.history.map((each) => [each.from, each.until, each.name, each.closed]);
+
+    // The comparison before any change: nothing stored.
+    assert.deepEqual((await call("get", `${subject}/comparison`)).json, { change: null });
+    const before = await call("get", `${subject}/comparison?line=${maier}&from=2027-03-01`);
+    assert.deepEqual([before.status, before.json.change, Object.keys(before.json.counts)], [200, { lineId: maier, name: "Maier", date: "2027-03-01", candidate: true }, ["open", "held", "dropped", "legalOpen"]]);
+    assert.deepEqual(before.json.blocks.open.map((block) => block.title), ["Backend", "Kubernetes", "Threads"], "taught before the day and not held");
+    assert.equal((await call("get", `${subject}/comparison?line=${maier}&from=2027-03-11`)).error?.key, "exam.errors.takeover.future");
+    assert.deepEqual(await history(), [[null, null, "Standard", false]]);
+
+    // The change from a day: refused days store nothing; the answer holds the counts and the board, with Undo.
+    for (const [from, key] of [["2027-03-11", "exam.errors.takeover.future"], ["10.3.2027", "exam.errors.takeover.day"]]) {
+      const refused = await call("put", `${subject}/line`, { lineId: maier, from });
+      assert.deepEqual([refused.status, refused.error?.key], [400, key], from);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM class_line").get().n, 0);
+    const changed = await call("put", `${subject}/line`, { lineId: maier, from: "2027-03-01" });
+    const two = [[null, "2027-02-28", "Standard", true], ["2027-03-01", null, "Maier", false]];
+    assert.deepEqual([changed.status, changed.json.followed, changed.json.followedLine.name, changed.json.counts.open, changed.json.subjects[0].follows.history.map((each) => [each.from, each.until, each.name, each.closed])], [200, true, "Maier", 3, two]);
+    assert.ok(changed.undo);
+    assert.equal((await call("get", `${subject}/comparison`)).json.change.candidate, false);
+    // The semesters of the earlier line keep its bricks and are refused for every write; the one that runs is today's line's.
+    const drawn = changed.json.subjects[0];
+    assert.deepEqual([drawn.past.map((block) => [block.title, block.ofLine.name]), drawn.blocks.map((block) => block.title), drawn.open.map((block) => block.title)], [[["Backend", "Standard"], ["Kubernetes", "Standard"], ["Threads", "Standard"]], [], ["Backend", "Kubernetes", "Threads"]]);
+    const into = await call("put", `${base}/blocks/${made.blocks.threads}`, { grade: 4, semester: 2 });
+    assert.deepEqual([into.status, into.error?.key, into.error?.params?.date !== undefined], [409, "exam.errors.takeover.pastSemester", true]);
+    assert.equal((await call("put", `${base}/blocks/${made.blocks.kubernetes}/competences`, { competenceId: made.competence, covered: false })).error?.key, "exam.errors.takeover.pastSemester");
+    // A block of today's line is placed for the class in the semester that runs: open from the takeover no more than any other block.
+    const placed = await call("put", `${base}/blocks/${made.blocks.threads}`, { grade: 5, semester: 2 });
+    assert.deepEqual([placed.status, placed.json.subjects[0].blocks.map((block) => block.title)], [200, ["Threads"]]);
+    assert.equal((await call("post", `/undo/${placed.undo}`)).status, 200);
+
+    // Undo of the change, then again; the day is moved, with Undo, within its limits.
+    assert.equal((await call("post", `/undo/${changed.undo}`)).status, 200);
+    assert.deepEqual([await history(), db.prepare("SELECT COUNT(*) AS n FROM line WHERE name IS NULL").get().n], [[[null, null, "Standard", false]], 0]);
+    await call("put", `${subject}/line`, { lineId: maier, from: "2027-03-01" });
+    const moved = await call("put", `${subject}/line/from`, { from: "2027-03-08" });
+    assert.deepEqual([moved.status, moved.json.from, moved.json.subjects[0].follows.history.map((each) => each.from)], [200, "2027-03-08", [null, "2027-03-08"]]);
+    assert.ok(moved.undo);
+    assert.equal((await call("put", `${subject}/line/from`, { from: "2027-03-11" })).error?.key, "exam.errors.takeover.future");
+    // Taken back: the class follows the earlier line again and its copy is gone; a second time there is no change.
+    const back = await call("delete", `${subject}/line/change`);
+    assert.deepEqual([back.status, back.json.takenBack, back.json.follows.line.name, back.json.subjects[0].follows.history.length, db.prepare("SELECT COUNT(*) AS n FROM line WHERE name IS NULL").get().n], [200, true, "Standard", 1, 0]);
+    assert.deepEqual((({ status, error }) => [status, error?.key])(await call("delete", `${subject}/line/change`)), [409, "exam.errors.takeover.noChange"]);
+  });
+
+  test("an admin changes every class; a teacher of another subject reads the comparison and changes nothing; who does not see the class and a student are refused", async () => {
+    const made = school();
+    const subject = `/classes/${made.a.id}/curriculum/subjects/${made.curriculum.id}`;
+    const maier = (await call("post", `/curricula/${made.curriculum.id}/lines`, { name: "Maier", copyOf: made.line })).json.id;
+    const writes = [
+      ["put", `${subject}/line`, { lineId: maier, from: "2027-03-01" }],
+      ["put", `${subject}/line/from`, { from: "2027-03-02" }],
+      ["delete", `${subject}/line/change`, undefined],
+    ];
+    // Entered in 5ahif without a lesson in WMC there: reads, changes nothing.
+    const other = as(people.otherTeacher);
+    assert.equal((await call("get", `${subject}/comparison?line=${maier}`, undefined, other)).status, 200);
+    for (const [method, url, body] of writes) {
+      const answer = await call(method, url, body, other);
+      assert.deepEqual([answer.status, answer.error?.key], [403, "exam.errors.classCurriculum.notYours"], `${method} ${url}`);
+    }
+    // A class the teacher does not see is not found; a student is refused everything.
+    const foreign = `/classes/${made.b.id}/curriculum/subjects/${made.curriculum.id}`;
+    assert.equal((await call("get", `${foreign}/comparison`)).status, 404);
+    for (const [method, url, body] of writes) assert.equal((await call(method, url.replace(subject, foreign), body)).status, 404, `${method} ${url} of a class not seen`);
+    for (const [method, url, body] of [["get", `${subject}/comparison`, undefined], ...writes]) assert.equal((await call(method, url, body, as(people.student))).status, 403, `${method} ${url} as a student`);
+    assert.equal(db.prepare("SELECT (SELECT COUNT(*) FROM class_line) + (SELECT COUNT(*) FROM line WHERE name IS NULL) AS n").get().n, 0, "nothing was written");
+    // A subject outside the programme.
+    const pose = createCurriculum(db, { name: "POSE" });
+    assert.equal((await call("get", `/classes/${made.a.id}/curriculum/subjects/${pose.id}/comparison`)).error?.key, "exam.errors.classCurriculum.noSubject");
+    // An admin changes, moves and takes back in every class.
+    const admin = as(people.admin);
+    const statuses = [];
+    for (const [method, url, body] of writes) statuses.push((await call(method, url.replace(subject, foreign), body, admin)).status);
+    assert.deepEqual(statuses, [200, 200, 200]);
   });
 });
 

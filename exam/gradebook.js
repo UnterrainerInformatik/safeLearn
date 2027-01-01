@@ -26,7 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { assessedBy, checkedCompetences, competencesOfCourse, coverageOf, coveredEarlier, hasCompetences, legalCompetencesOf, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
+import { assessedBy, checkedCompetences, competencesOfCourse, coverageOf, coveredEarlier, earlierOfClass, earlierOfStudents, hasCompetences, legalCompetencesOf, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -263,11 +263,22 @@ function resultTicksInput(db, course, column, input) {
  * before `date`. Reads a closed school year like an open one.
  */
 export function assessedUntil(db, course, date, competences) {
+  return assessedBetween(db, course, "", date, competences);
+}
+
+/**
+ * `assessedUntil` for the columns dated from `from` to `until`, both days
+ * included; `from` empty for "from the start". With `course.lineId` the
+ * columns are read by that line instead of the one the course's class
+ * follows: the comparison of a takeover reads each stretch by its own line
+ * (line-takeover design 8).
+ */
+export function assessedBetween(db, course, from, until, competences) {
   const ids = new Set();
   if (competences.length === 0) return ids;
   const columns = assessedBy(db, course, competences);
   for (const entry of courseEntries(db, course, readScale(db, course.id))) {
-    if (isExam(entry.kind) || entry.date > date) continue;
+    if (isExam(entry.kind) || entry.date > until || entry.date < from) continue;
     const column = columns.get(String(entry.columnId));
     if (column) for (const id of [...column.inherited, ...column.own]) ids.add(id);
   }
@@ -308,33 +319,59 @@ function courseCompetences(db, course, entries = null) {
     (legal) => linked.has(legal.id) || (!divided.has(legal.id) && (course.grade === null || course.grade === undefined || (legal.taughtGrade ?? legal.grade) === course.grade))
   );
   if (course.year.closed) return { competences, legalCompetences, columns, missing: null, coverage: null };
-  const results = (entries ?? courseEntries(db, course, readScale(db, course.id))).map((entry) => ({
-    columnId: entry.columnId,
-    username: entry.username,
-    exam: isExam(entry.kind),
-    own: entry.exam?.competences ?? null,
-  }));
+  const resultsOf = (of, list = null) =>
+    (list ?? courseEntries(db, of, readScale(db, of.id))).map((entry) => ({
+      columnId: entry.columnId,
+      username: entry.username,
+      exam: isExam(entry.kind),
+      own: entry.exam?.competences ?? null,
+    }));
+  const results = resultsOf(course, entries);
   const usernames = rosterOf(db, course.classId).map((student) => student.username);
+  // What earlier school years assessed (`competences`, line-takeover design 9): for the students by their username, for the class by its years. Only the fact, the year and the class.
+  const earlierReads = { courseOf: (id) => getCourse(db, id), resultsOf: (of) => resultsOf(of) };
+  const studentsEarlier = earlierOfStudents(db, course, usernames, earlierReads);
+  const classEarlier = earlierOfClass(db, course, earlierReads);
   // What the course did earlier covers a competence until a column assesses it (course-done-earlier D6).
-  const found = missingFrom({ competences, columns, results, usernames, earlier: coveredEarlier(db, course, competences) });
+  const found = missingFrom({ competences, columns, results, usernames, earlier: coveredEarlier(db, course, competences), classEarlier: new Set([...classEarlier.keys()].filter((id) => due.has(id))), studentsEarlier });
   // A competence the course does not owe is told once a result assesses it, and never as open (`curriculum-grades`).
   const idle = new Set([...found.notAssessed, ...found.coveredEarlier].filter((id) => !due.has(id)));
-  const missing = { ...found, notAssessed: found.notAssessed.filter((id) => !idle.has(id)), coveredEarlier: found.coveredEarlier.filter((id) => !idle.has(id)) };
+  const where = { course: classEarlier, student: (username, id) => studentsEarlier.get(username)?.get(id) ?? null };
+  const missing = { ...found, notAssessed: found.notAssessed.filter((id) => !idle.has(id)), coveredEarlier: found.coveredEarlier.filter((id) => !idle.has(id)), where };
   if (legalCompetences.length === 0) return { competences, legalCompetences, columns, missing, coverage: null };
   const before = new Set(missing.coveredEarlier);
+  const byYear = new Set(missing.assessedEarlier);
   const counted = competences.filter(({ id }) => !idle.has(id));
-  const covered = (assessed) => coverageOf({ legalCompetences, competences: counted, assessed, earlier: before });
+  const covered = (assessed, years) => coverageOf({ legalCompetences, competences: counted, assessed, earlier: before, byYear: years });
   const open = new Set(missing.notAssessed);
   const coverage = {
-    course: covered(new Set(counted.filter(({ id }) => !open.has(id) && !before.has(id)).map(({ id }) => id))),
+    course: covered(new Set(counted.filter(({ id }) => !open.has(id) && !before.has(id)).map(({ id }) => id)), byYear),
     usernames,
-    coverageFor: (username) => covered(missing.held.get(username) ?? new Set()),
+    coverageFor: (username) => covered(missing.held.get(username) ?? new Set(), new Set(missing.heldEarlier.get(username) ?? [])),
   };
   return { competences, legalCompetences, columns, missing, coverage };
 }
 
-/** `missing` as the API answers it: `{ notAssessed: [id], students: { username: [id] } }`. */
-const missingView = (missing) => ({ notAssessed: missing.notAssessed, coveredEarlier: missing.coveredEarlier, students: Object.fromEntries(missing.students) });
+/** The course's part of `missing`: what is not assessed yet, what is covered earlier in the course, and what the class assessed in an earlier school year, `assessedEarlier` as `[{ id, year, class }]`. */
+const courseMissingView = (missing) => ({
+  notAssessed: missing.notAssessed,
+  coveredEarlier: missing.coveredEarlier,
+  assessedEarlier: missing.assessedEarlier.map((id) => ({ id, ...missing.where.course.get(id) })),
+});
+
+/**
+ * `missing` as the API answers it: `{ notAssessed: [id], coveredEarlier:
+ * [id], assessedEarlier: [{ id, year, class }], students: { username: [id] },
+ * studentsEarlier: { username: [{ id, year, class }] } }`. `studentsEarlier`
+ * names for each student what they are assessed in by a result of an earlier
+ * school year and not in the course, with the school year and the class of
+ * that result and nothing else of it.
+ */
+const missingView = (missing) => ({
+  ...courseMissingView(missing),
+  students: Object.fromEntries(missing.students),
+  studentsEarlier: Object.fromEntries([...missing.heldEarlier].map(([username, ids]) => [username, ids.map((id) => ({ id, ...missing.where.student(username, id) }))])),
+});
 
 /**
  * The coverage as the API answers it: `{ course: [{ id, state, assessed,
@@ -382,7 +419,7 @@ export function columnsWithCompetences(db, course, semester) {
   return {
     columns,
     ...competencesView(told),
-    ...(told?.missing ? { missing: { notAssessed: told.missing.notAssessed, coveredEarlier: told.missing.coveredEarlier } } : {}),
+    ...(told?.missing ? { missing: courseMissingView(told.missing) } : {}),
     ...(told?.coverage ? { legalCoverage: coverageView(told.coverage) } : {}),
   };
 }
@@ -2031,6 +2068,7 @@ function studentCompetences(db, course, username) {
   const missing = new Set(told.missing.students.get(username) ?? []);
   const open = new Set(told.missing.notAssessed);
   const before = new Set(told.missing.coveredEarlier);
+  const byYear = new Set(told.missing.heldEarlier.get(username) ?? []);
   const assesses = (entry, id) => {
     const column = told.columns.get(String(entry.columnId));
     return column !== undefined && (entry.exam?.competences ?? [...column.inherited, ...column.own]).includes(id);
@@ -2040,11 +2078,13 @@ function studentCompetences(db, course, username) {
   const coverage = new Map((told.coverage?.coverageFor(username) ?? []).map((each) => [each.id, each]));
   return {
     // `earlier` where the student's coverage rests on what the course did earlier (course-done-earlier D6).
-    ...(told.coverage ? { legalCompetences: told.legalCompetences.map((legal) => ({ ...legal, coverage: coverage.get(legal.id)?.state, ...(coverage.get(legal.id)?.earlier ? { earlier: coverage.get(legal.id).earlier } : {}) })) } : {}),
+    ...(told.coverage ? { legalCompetences: told.legalCompetences.map((legal) => ({ ...legal, coverage: coverage.get(legal.id)?.state, ...(coverage.get(legal.id)?.earlier ? { earlier: coverage.get(legal.id).earlier } : {}), ...(coverage.get(legal.id)?.earlierYear ? { earlierYear: coverage.get(legal.id).earlierYear } : {}) })) } : {}),
     competences: told.competences.map((competence) => {
       const theirs = names(entries.filter((entry) => entry.username === username && assesses(entry, competence.id)));
       if (theirs.length > 0) return { ...competence, state: "assessed", columns: theirs };
-      if (missing.has(competence.id)) return { ...competence, state: "missing", columns: names(entries.filter((entry) => !isExam(entry.kind) && assesses(entry, competence.id))) };
+      // Assessed by a result of an earlier school year (`competences`): the year and the class, and nothing of the result.
+      if (byYear.has(competence.id)) return { ...competence, state: "assessedEarlier", columns: [], earlier: told.missing.where.student(username, competence.id) };
+      if (missing.has(competence.id)) return { ...competence, state: "missing", columns: names(entries.filter((entry) => !isExam(entry.kind) && assesses(entry, competence.id))), ...(told.missing.where.course.has(competence.id) && told.missing.assessedEarlier.includes(competence.id) ? { classEarlier: told.missing.where.course.get(competence.id) } : {}) };
       // Covered earlier (course-done-earlier D6): done before this year, and no column assesses it yet.
       if (before.has(competence.id)) return { ...competence, state: "earlier", columns: [] };
       return { ...competence, state: open.has(competence.id) ? "open" : "missing", columns: [] };

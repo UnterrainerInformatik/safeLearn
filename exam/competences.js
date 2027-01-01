@@ -43,7 +43,7 @@
  */
 
 import { ConflictError, inTransaction, InvalidInputError, NotFoundError, now, problemAt } from "./classes.js";
-import { placesOf } from "./class-curriculum.js";
+import { placesOf, refuseClosedLine } from "./class-curriculum.js";
 import { courseScope } from "./course-scope.js";
 import { examKinds } from "./grading.js";
 import { columnTickCount, lineIdOfCourse } from "./lines.js";
@@ -111,10 +111,11 @@ function curriculumExists(db, id) {
   if (!Number.isInteger(id) || !db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(id)) throw new NotFoundError("exam.errors.curriculum.noCurriculum");
 }
 
-/** Line `lineId`'s row; refused for none. */
+/** Line `lineId`'s row, for a write: refused for none, and for the closed copy of a stretch that ended (`line-takeover`). */
 function lineOf(db, lineId) {
   const row = Number.isInteger(lineId) && hasCompetences(db) ? db.prepare("SELECT * FROM line WHERE id = ?").get(lineId) : null;
   if (!row) throw new NotFoundError("exam.errors.lines.none");
+  refuseClosedLine(db, lineId);
   return row;
 }
 
@@ -125,6 +126,7 @@ function heldRow(db, lineId, id) {
       ? db.prepare("SELECT h.*, h.competence_id AS id, k.curriculum_id FROM line_competence h JOIN line k ON k.id = h.line_id WHERE h.line_id = ? AND h.competence_id = ?").get(lineId, id)
       : null;
   if (!row) throw new NotFoundError("exam.errors.competences.none");
+  refuseClosedLine(db, lineId);
   return row;
 }
 
@@ -1413,6 +1415,88 @@ export function coveredEarlier(db, course, competences = competencesOfCourse(db,
 }
 
 /**
+ * What the results of the earlier-year course `earlier` assess, read with
+ * that course's own line (`lineIdOfCourse`, line-takeover design 6): for each
+ * result `[username, ids, exam]`, the ids of the competences it assesses for
+ * its student. `results` are the course's, as `missingFrom` takes them.
+ */
+function assessedInCourse(db, earlier, results) {
+  const competences = competencesOfCourse(db, earlier);
+  if (competences.length === 0 || results.length === 0) return [];
+  const columns = assessedBy(db, earlier, competences);
+  return results.flatMap(({ columnId, username, exam, own }) => {
+    const column = columns.get(String(columnId));
+    return column ? [[username, own ?? [...column.inherited, ...column.own], exam]] : [];
+  });
+}
+
+/** The school year and the class of a course, as an earlier assessment is told: no value, no points and no note leave with them. */
+const whereOf = (course) => ({ year: course.year.name, class: course.className });
+
+/**
+ * What the students `usernames` of `course` are assessed in by results of
+ * earlier school years (`competences`, "A student's missing assessments are
+ * told to teachers", line-takeover design 9): a map from the username to a
+ * map from the competence's id to `{ year, class }`, the school year and the
+ * class of the latest such result.
+ *
+ * A student is the same person by their username, whatever class the earlier
+ * course belonged to: the courses read are those of the same curriculum in a
+ * school year that started earlier, in a class one of the students was on
+ * the roster of. Each is read with its own line, and a competence is matched
+ * by its id. An exam's result counts for its student. `courseOf(id)` gives a
+ * course (`getCourse`), `resultsOf(course)` a course's results.
+ */
+export function earlierOfStudents(db, course, usernames, { courseOf, resultsOf }) {
+  const found = new Map();
+  if (!hasCompetences(db) || course.curriculumId === null || usernames.length === 0) return found;
+  const wanted = new Set(usernames);
+  const ids = db
+    .prepare(
+      `SELECT DISTINCT k.id, y.starts_on FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id JOIN roster_entry r ON r.class_id = c.id
+       WHERE k.curriculum_id = ? AND y.starts_on < ? AND r.username IN (SELECT value FROM json_each(?)) ORDER BY y.starts_on, k.id`
+    )
+    .all(course.curriculumId, course.year.startsOn, JSON.stringify(usernames));
+  for (const { id } of ids) {
+    const earlier = courseOf(id);
+    const where = whereOf(earlier);
+    for (const [username, assessed] of assessedInCourse(db, earlier, resultsOf(earlier).filter((result) => wanted.has(result.username)))) {
+      if (!found.has(username)) found.set(username, new Map());
+      // Oldest first: a later year's result takes the place of an earlier one's.
+      for (const competenceId of assessed) found.get(username).set(competenceId, where);
+    }
+  }
+  return found;
+}
+
+/**
+ * What the class of `course` was assessed in in earlier school years: a map
+ * from the competence's id to `{ year, class }` of the latest column, no
+ * exam, of a course of the same curriculum of the same class over its years
+ * (`study-programmes`) that assessed it with a result of anybody. Each
+ * earlier course is read with its own line. Empty for a class without a
+ * grade.
+ */
+export function earlierOfClass(db, course, { courseOf, resultsOf }) {
+  const found = new Map();
+  if (!hasCompetences(db) || course.curriculumId === null || !course.cohort) return found;
+  const ids = db
+    .prepare(
+      `SELECT k.id, c.name, y.starts_on FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
+       WHERE k.curriculum_id = ? AND y.starts_on < ? AND substr(c.name, 2) = ? ORDER BY y.starts_on, k.id`
+    )
+    .all(course.curriculumId, course.year.startsOn, course.cohort.letters)
+    // The class of that year that is this class: one grade lower for each year before.
+    .filter((row) => /^[1-9]/.test(row.name) && Number(row.starts_on.slice(0, 4)) - Number(row.name[0]) + 1 === course.cohort.entry);
+  for (const { id } of ids) {
+    const earlier = courseOf(id);
+    const where = whereOf(earlier);
+    for (const [, assessed, exam] of assessedInCourse(db, earlier, resultsOf(earlier))) if (!exam) for (const competenceId of assessed) found.set(competenceId, where);
+  }
+  return found;
+}
+
+/**
  * Who is missing an assessment of what (D4): a competence is assessed in the
  * course once a column that is no exam assesses it and holds a result of
  * anybody; a student misses it then while no result of theirs assesses it for
@@ -1425,25 +1509,51 @@ export function coveredEarlier(db, course, competences = competencesOfCourse(db,
  * `earlier` are the ids covered earlier in the course (`coveredEarlier`):
  * while no such column assesses one of them it is `coveredEarlier` in place
  * of `notAssessed`, and nobody misses it (course-done-earlier D6).
+ *
+ * Results of earlier school years count (`competences`, line-takeover design
+ * 9). `studentsEarlier` maps a username to the ids they are assessed in by
+ * such a result (`earlierOfStudents`): they are assessed in them, and
+ * `heldEarlier` names for each student those that no result of the course
+ * assesses for them. `classEarlier` are the ids the class assessed in an
+ * earlier year (`earlierOfClass`), as far as the course owes them: one that
+ * no column of the course assesses is `assessedEarlier` in place of
+ * `notAssessed` and of `coveredEarlier`, and a student who is not assessed in
+ * it misses it.
  */
-export function missingFrom({ competences, columns, results, usernames, earlier = new Set() }) {
+export function missingFrom({ competences, columns, results, usernames, earlier = new Set(), classEarlier = new Set(), studentsEarlier = new Map() }) {
   const opened = new Set();
-  const held = new Map(usernames.map((username) => [username, new Set()]));
+  const known = new Set(competences.map(({ id }) => id));
+  const inCourse = new Map(usernames.map((username) => [username, new Set()]));
   for (const { columnId, username, exam, own } of results) {
     const column = columns.get(String(columnId));
     if (!column) continue;
     for (const id of own ?? [...column.inherited, ...column.own]) {
       if (!exam) opened.add(id);
-      held.get(username)?.add(id);
+      inCourse.get(username)?.add(id);
     }
   }
+  const held = new Map();
+  const heldEarlier = new Map();
+  for (const [username, has] of inCourse) {
+    const before = [...(studentsEarlier.get(username)?.keys() ?? [])].filter((id) => known.has(id) && !has.has(id));
+    held.set(username, new Set([...has, ...before]));
+    if (before.length > 0) heldEarlier.set(username, competences.filter(({ id }) => before.includes(id)).map(({ id }) => id));
+  }
+  const byYear = (id) => classEarlier.has(id) && !opened.has(id);
   const students = new Map();
   for (const [username, has] of held) {
-    const missing = competences.filter(({ id }) => opened.has(id) && !has.has(id)).map(({ id }) => id);
+    const missing = competences.filter(({ id }) => (opened.has(id) || byYear(id)) && !has.has(id)).map(({ id }) => id);
     if (missing.length > 0) students.set(username, missing);
   }
-  const before = (id) => earlier.has(id) && !opened.has(id);
-  return { notAssessed: competences.filter(({ id }) => !opened.has(id) && !before(id)).map(({ id }) => id), coveredEarlier: competences.filter(({ id }) => before(id)).map(({ id }) => id), students, held };
+  const before = (id) => earlier.has(id) && !opened.has(id) && !byYear(id);
+  return {
+    notAssessed: competences.filter(({ id }) => !opened.has(id) && !before(id) && !byYear(id)).map(({ id }) => id),
+    coveredEarlier: competences.filter(({ id }) => before(id)).map(({ id }) => id),
+    assessedEarlier: competences.filter(({ id }) => byYear(id)).map(({ id }) => id),
+    students,
+    held,
+    heldEarlier,
+  };
 }
 
 /**
@@ -1456,16 +1566,19 @@ export function missingFrom({ competences, columns, results, usernames, earlier 
  *
  * `earlier`, the ids covered earlier in the course and assessed by no column
  * yet, count as assessed where they are not (course-done-earlier D6); a
- * legal competence that rests on some names them as `earlier`.
+ * legal competence that rests on some names them as `earlier`. `byYear` are
+ * the ids among `assessed` that count by an earlier school year
+ * (`competences`, "The coverage of a legal competence is derived"): a legal
+ * competence names its own as `earlierYear`.
  */
-export function coverageOf({ legalCompetences, competences, assessed, earlier = new Set() }) {
+export function coverageOf({ legalCompetences, competences, assessed, earlier = new Set(), byYear = new Set() }) {
   return legalCompetences.map(({ id }) => {
     const own = competences.filter((competence) => competence.legalId === id).map((competence) => competence.id);
     const has = (each) => assessed.has(each) || earlier.has(each);
     const done = own.filter(has);
     const state = own.length === 0 ? "empty" : done.length === own.length ? "all" : done.length > 0 ? "some" : "none";
     const before = own.filter((each) => earlier.has(each) && !assessed.has(each));
-    return { id, state, assessed: done, open: own.filter((each) => !has(each)), ...(before.length > 0 ? { earlier: before } : {}) };
+    const years = own.filter((each) => assessed.has(each) && byYear.has(each));
+    return { id, state, assessed: done, open: own.filter((each) => !has(each)), ...(before.length > 0 ? { earlier: before } : {}), ...(years.length > 0 ? { earlierYear: years } : {}) };
   });
 }
-

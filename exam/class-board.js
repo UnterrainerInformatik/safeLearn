@@ -24,12 +24,12 @@
  * timetable names them in.
  */
 
-import { classesOfCohort, cohortOf, ConflictError, currentYear, getCourse, getYear, gradeOfClass, inTransaction, listYears, NotFoundError, programmeOfClass, seesClass, viennaToday } from "./classes.js";
-import { boardGrades, columnOf, needsOf, needStates, placesOf, teachesIn } from "./class-curriculum.js";
+import { classesOfCohort, cohortOf, ConflictError, currentYear, dateParam, getCourse, getYear, gradeOfClass, inTransaction, listYears, NotFoundError, programmeOfClass, seesClass, viennaToday } from "./classes.js";
+import { boardGrades, columnOf, dayBefore, needsOf, needStates, placesOf, teachesIn } from "./class-curriculum.js";
 import { moveBlock } from "./curriculum.js";
 import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, missingOf } from "./competences.js";
 import { assessedUntil } from "./gradebook.js";
-import { classLineOf, defaultLineId, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines } from "./lines.js";
+import { classLineOf, defaultLineId, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines, stretchesOf } from "./lines.js";
 import { hasDoneEarlier } from "./planned-setup.js";
 import { getProgramme, listProgrammes } from "./programmes.js";
 import { subjectFamilies } from "./subject-colours.js";
@@ -83,7 +83,7 @@ export function placeOfDate(years, date) {
 }
 
 /** Whether `date` lies after the end of the semester `place` for the class: by the school year's dates, or by its years where the instance holds none. */
-function afterSemester(years, place, date) {
+export function afterSemester(years, place, date) {
   const year = years.find((each) => each.grade === place.grade);
   if (!year) return false;
   if (year.yearId !== null) return place.semester === 1 ? date >= year.summerStartsOn : date > year.endsOn;
@@ -92,7 +92,7 @@ function afterSemester(years, place, date) {
 }
 
 /** The courses of the class over the years `cohort` that use curriculum `curriculumId`, of every school year, oldest first, as `getCourse` gives them. */
-function coursesOfCohort(db, cohort, curriculumId) {
+export function coursesOfCohort(db, cohort, curriculumId) {
   const find = db.prepare("SELECT id FROM course WHERE class_id = ? AND curriculum_id = ? ORDER BY id");
   return classesOfCohort(db, cohort).flatMap((klass) => find.all(klass.id, curriculumId).map((row) => getCourse(db, row.id)));
 }
@@ -104,7 +104,7 @@ function coursesOfCohort(db, cohort, curriculumId) {
  * counts whatever the date; an online test also counts once a sitting of the
  * test created from it opened.
  */
-function heldUntil(db, courses, date) {
+export function heldUntil(db, courses, date) {
   const paths = new Set();
   const setups = new Set();
   const entries = db.prepare("SELECT DISTINCT path, setup_id FROM plan_entry WHERE course_id = ? AND held_by IS NOT NULL AND date <= ? AND (path IS NOT NULL OR setup_id IS NOT NULL)");
@@ -123,7 +123,7 @@ function heldUntil(db, courses, date) {
 }
 
 /** The pages and online tests of each block of a curriculum, each once per block: a map from the block's id to `[{ path, setupId }]`. */
-function heldItemsOf(db, curriculumId) {
+export function heldItemsOf(db, curriculumId) {
   const blocks = new Map();
   const rows = db
     .prepare(
@@ -182,7 +182,8 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
     held = heldUntil(db, courses, key.date);
     items = heldItemsOf(db, id);
     assessed = new Set();
-    for (const course of courses) for (const competenceId of assessedUntil(db, course, key.date, competences)) assessed.add(competenceId);
+    // Read by the line shown: a stretch that ended is told by its own links, whatever line its courses read today (line-takeover design 7).
+    for (const course of courses) for (const competenceId of assessedUntil(db, lineId === null || lineId === undefined ? course : { ...course, lineId }, key.date, competences)) assessed.add(competenceId);
   }
 
   const told = [...places.values()]
@@ -244,6 +245,140 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
   };
 }
 
+// ------------------------------------------------- the stretches on the board
+
+/** The last day of the semester `place` for the class: by the school year's dates, or by its years where the instance holds none (as `afterSemester`). */
+function lastDayOf(years, { grade, semester }) {
+  const year = years.find((each) => each.grade === grade);
+  if (!year) return null;
+  if (year.yearId !== null) return semester === 1 ? dayBefore(year.summerStartsOn) : year.endsOn;
+  return `${year.start + 1}-${semester === 1 ? "02-15" : "07-15"}`;
+}
+
+/**
+ * The stretch a semester of a class's board is drawn by (`class-curriculum`,
+ * "The board of a class shows each semester by the line that held in it",
+ * line-takeover design 7): the one that held on the semester's last day, and
+ * the stretch that holds today for the semester that runs today and every
+ * later one. `stretches` as `stretchesOf` gives them.
+ */
+function stretchOfColumn(stretches, years, place, today) {
+  const last = lastDayOf(years, place);
+  if (last === null || last >= today) return stretches.at(-1);
+  return stretches.findLast((stretch) => (stretch.from ?? "") <= last) ?? stretches[0];
+}
+
+/** How a stretch that ended is named on the board: `{ lineId, name, own, until, closedAt }`, `name` null for the class's own planning and for none. */
+const pastLine = (stretch) => ({ lineId: stretch.lineId, name: stretch.name, own: stretch.own, until: stretch.until, closedAt: stretch.closedAt });
+
+/**
+ * The earlier line a semester of the board of the class over the years
+ * `cohort` is drawn by in curriculum `curriculumId`, as `pastLine`, or null
+ * for a semester drawn by the line that holds today: there nothing of an
+ * earlier stretch is in the way of a change.
+ */
+export function pastColumnOf(db, cohort, curriculumId, place, today = viennaToday()) {
+  const stretches = stretchesOf(db, cohort, curriculumId);
+  if (stretches.length < 2 || !place) return null;
+  const stretch = stretchOfColumn(stretches, yearsOfCohort(db, cohort), place, today);
+  return stretch === stretches.at(-1) ? null : pastLine(stretch);
+}
+
+/**
+ * Refuses a change of the class's planning in a semester an earlier line
+ * draws (`class-curriculum`): moving a block into it or within it, taking or
+ * leaving a block there, and changing what a block covers there. `place` is
+ * the semester the write would touch. The refusal names the line and the day
+ * its stretch ended, in `params` and as `until`.
+ */
+export function refusePastSemester(db, cohort, curriculumId, place, today = viennaToday()) {
+  const past = pastColumnOf(db, cohort, curriculumId, place, today);
+  if (!past) return;
+  const error = new ConflictError(past.name === null ? "exam.errors.takeover.pastOwn" : "exam.errors.takeover.pastSemester", { name: past.name ?? "", date: dateParam(past.until) });
+  error.until = past.until;
+  throw error;
+}
+
+/**
+ * A subject of a class's board, stitched from the class's stretches
+ * (line-takeover design 7). `base` is the subject read in the line that
+ * holds today (`subjectOf`), `history` the class's stretches. With one
+ * stretch `base` is answered as it is. Else:
+ *
+ * - `blocks` and `left` are the base's, but for those that stand in a
+ *   semester an earlier line draws: they are not drawn there;
+ * - `open` are those of them the class has not held wholly, the blocks open
+ *   from the takeover, `[{ id, title, grade, semester, held }]`;
+ * - `past` are the bricks of the earlier lines: each line's blocks in the
+ *   semesters it draws, held and assessed by that line's links, and in the
+ *   semester a change falls in the earlier line's blocks of which something
+ *   was held before the day, unless the line that holds today has them there
+ *   itself (`inChange`). Each is told as a block is, with `ofLine`
+ *   (`pastLine`); a block of the standard that line left out says `used:
+ *   false`;
+ * - `competences` keep the base's, each with `past: true` when its place is
+ *   a semester an earlier line draws, and `pastCompetences` are the earlier
+ *   lines' in the semesters they draw, each with `ofLine`;
+ * - `pastColumns` are the semesters earlier lines draw, `[{ grade, semester,
+ *   ...pastLine }]`, and `changes` the marks, `[{ date, place, from, to }]`:
+ *   the day of each change, where it stands (`placeOfDate`) and the names of
+ *   the two lines, null for the class's own planning.
+ */
+function stitched(db, subject, base, history, key, today, familyOf, people) {
+  if (history.length < 2) return base;
+  const current = history.at(-1);
+  const drawnBy = (place) => stretchOfColumn(history, key.years, place, today);
+  const isPast = (place) => drawnBy(place) !== current;
+  const read = new Map();
+  const subjectIn = (stretch) => {
+    if (!read.has(stretch.lineId)) read.set(stretch.lineId, subjectOf(db, subject, stretch.lineId, key, familyOf, people));
+    return read.get(stretch.lineId);
+  };
+  const past = [];
+  const pastCompetences = [];
+  const pastColumns = [];
+  for (const grade of boardGrades) {
+    for (const semester of [1, 2]) {
+      const stretch = drawnBy({ grade, semester });
+      if (stretch === current) continue;
+      const told = pastLine(stretch);
+      pastColumns.push({ grade, semester, ...told });
+      const theirs = subjectIn(stretch);
+      for (const block of [...theirs.blocks, ...theirs.left]) if (block.grade === grade && block.semester === semester) past.push({ ...block, ofLine: told });
+      for (const competence of theirs.competences) if (competence.place.grade === grade && competence.place.semester === semester) pastCompetences.push({ ...competence, ofLine: told });
+    }
+  }
+  // The semester a change falls in: what the earlier line had there and the class had begun before the day.
+  const changes = [];
+  const courses = coursesOfCohort(db, key.cohort, subject.curriculumId);
+  const items = heldItemsOf(db, subject.curriculumId);
+  for (let index = 1; index < history.length; index += 1) {
+    const [before, after] = [history[index - 1], history[index]];
+    const place = placeOfDate(key.years, after.from);
+    changes.push({ date: after.from, place, from: before.own ? null : before.name, to: after.own ? null : after.name });
+    if (!place || isPast(place)) continue;
+    const begun = heldUntil(db, courses, dayBefore(after.from));
+    const started = (block) => (items.get(block.id) ?? []).some((item) => (item.path !== null ? begun.paths.has(item.path) : begun.setups.has(item.setupId)));
+    const here = new Set(base.blocks.filter((block) => block.grade === place.grade && block.semester === place.semester).map((block) => block.id));
+    for (const block of subjectIn(before).blocks) {
+      if (block.grade !== place.grade || block.semester !== place.semester || here.has(block.id) || !started(block) || past.some((each) => each.id === block.id && each.inChange)) continue;
+      past.push({ ...block, ofLine: pastLine(before), inChange: true });
+    }
+  }
+  const hidden = base.blocks.filter(isPast);
+  return {
+    ...base,
+    blocks: base.blocks.filter((block) => !isPast(block)),
+    left: base.left.filter((block) => !isPast(block)),
+    open: hidden.filter((block) => block.held && block.held.total > 0 && block.held.done < block.held.total).map(({ id, title, grade, semester, held }) => ({ id, title, grade, semester, held: { done: held.done, total: held.total } })),
+    past,
+    competences: base.competences.map((competence) => (isPast(competence.place) ? { ...competence, past: true } : competence)),
+    pastCompetences,
+    pastColumns,
+    changes,
+  };
+}
+
 /**
  * What a session may change on a board (class-curriculum design 7,
  * curriculum-lines design 6): `{ school, subjects }` - `school` whether it
@@ -292,8 +427,11 @@ export function boardClass(db, classId) {
  * - `subjects` in the programme's order (`subjectOf`), each with `mine`,
  *   whether the session changes it in the layer shown. On the board of a
  *   class each also says `follows`, `{ line, chosen, own }` (`classLineOf`):
- *   the line the class follows there or its own copy, and `proposed`, the
- *   lines of the teachers the timetable names (`proposedLines`);
+ *   the line the class follows there or its own copy, with `history`, its
+ *   stretches (`stretchesOf`), and `proposed`, the lines of the teachers the
+ *   timetable names (`proposedLines`). A class that changed its line from a
+ *   day on is stitched from its stretches (`stitched`): `past`,
+ *   `pastCompetences`, `pastColumns`, `changes` and `open`;
  * - `needs`, `[{ blockId, needsId }]` of the programme's blocks, and `states`,
  *   which of them stand before what they need or in the same semester, and
  *   which blocks the layer uses need one it does not use, for the layer
@@ -320,10 +458,11 @@ export function boardOf(db, { programmeId, classId = null, lineId = null, date =
   const familyOf = subjectFamilies(db);
   const may = layerRights(db, who, klass, curriculumIds, line);
   const subjects = programme.subjects.map((subject) => {
-    const follows = klass ? classLineOf(db, klass.cohort, subject.curriculumId) : null;
+    const follows = klass ? classLineOf(db, klass.cohort, subject.curriculumId, today) : null;
     const layer = klass ? (follows.line?.id ?? null) : line && line.curriculum_id === subject.curriculumId ? line.id : null;
+    const base = subjectOf(db, subject, layer, key, familyOf, people);
     return {
-      ...subjectOf(db, subject, layer, key, familyOf, people),
+      ...(klass ? stitched(db, subject, base, follows.history, key, today, familyOf, people) : base),
       mine: may.subjects.includes(subject.curriculumId),
       ...(klass ? { follows: { ...follows, line: namedLine(follows.line, people) }, proposed: proposedLines(db, klass.cohort, subject.curriculumId).map((each) => namedLine(each, people)) } : {}),
     };

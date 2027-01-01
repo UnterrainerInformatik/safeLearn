@@ -27,7 +27,7 @@ import { addCompetence, addLegalCompetence } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
 import { parsePeriods } from "../exam/client/periods.js";
-import { createColumn, setResult } from "../exam/gradebook.js";
+import { createColumn, deleteColumn, setResult } from "../exam/gradebook.js";
 import { createLine } from "../exam/lines.js";
 import { setProgramme } from "../exam/programmes.js";
 import { scanFiles } from "../obsidian.js";
@@ -631,6 +631,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
 
     // The way back to a line: first what the class loses, by name; kept when cancelled; confirmed, the class follows and its copy is gone.
     await page.select('[data-focus="follow-line"]', String(standard));
+    await click(page, '[data-focus="when-whole"]');
     await click(page, '[data-focus="follow-do"]');
     await page.waitForSelector(".sl-exam-board-back", { timeout: 10000 });
     assert.match(await page.$eval(".sl-exam-board-back", (group) => group.innerText.replace(/\s+/g, " ")), /Back to the line Standard\?[^]*5XHBT gives up its own planning[^]*Competence .Use Kafka Streams., which the line does not hold\.[^]*This cannot be undone\./);
@@ -640,6 +641,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await page.waitForFunction(() => document.querySelector(".sl-exam-board-back") === null, { timeout: 10000 });
     assert.match(await followsText(), /^own: /);
     await page.select('[data-focus="follow-line"]', String(standard));
+    await click(page, '[data-focus="when-whole"]');
     await click(page, '[data-focus="follow-do"]');
     await page.waitForSelector('[data-focus="back-confirm"]', { timeout: 10000 });
     await click(page, '[data-focus="back-confirm"]');
@@ -652,6 +654,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
 
     // Another line chosen: at once, and the board shows where that line teaches its blocks, with one arrow.
     await page.select('[data-focus="follow-line"]', String(colleague));
+    await click(page, '[data-focus="when-whole"]');
     await click(page, '[data-focus="follow-do"]');
     assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 5 WS")), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
     assert.match(await followsText(), new RegExp(`^${colleague}: Follows the line Colleague \\(board-colleague\\)\\.$`));
@@ -840,6 +843,181 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     }
   });
 
+  test("a class's line from a day: compared before it is chosen, changed with Undo; earlier semesters named and refused; the mark, what is open and placing it; the last change taken back; read-only for a colleague; a phone and both themes", async () => {
+    const page = teacher.page;
+    const { wmc, pose, klass, mine } = made;
+    const before = page.viewport();
+    const history = () => page.$$eval(".sl-exam-board-history li", (list) => list.map((each) => each.innerText.replace(/\s+/g, " ").trim()));
+    const refused = () => page.$$eval(".sl-exam-refusal-notice[role=alert] .sl-exam-undo-text", (list) => list.map((each) => each.innerText.trim()).join(" | "));
+    try {
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, '[data-focus="follow-do"]');
+      // One stretch: no history, no mark, no earlier semester, nothing open.
+      assert.deepEqual([await history(), await page.$(".sl-exam-board-change"), await page.$(".sl-exam-board-cell.is-earlier"), await page.$(".sl-exam-board-open-count")], [[], null, null, null]);
+      // The class has held lessons: the page proposes "from" with today, and compares as soon as another line is picked.
+      assert.deepEqual(await page.$$eval(".sl-exam-board-when input[type=radio]", (list) => list.map((each) => [each.value, each.checked])), [["whole", false], ["from", true]]);
+      assert.equal(await page.$eval('[data-focus="change-day"]', (field) => field.value), today);
+      await page.select('[data-focus="follow-line"]', String(mine));
+      await page.waitForSelector('[data-comparison="candidate"] [data-compared="open"]', { timeout: 10000 });
+      const compared = await page.$eval('[data-comparison="candidate"]', (box) => box.innerText.replace(/\s+/g, " "));
+      assert.match(compared, /Comparison: Mine from .+ Open \(1\)[^]*Kubernetes 4 SS · 0\/1 held[^]*Held already \(1\)[^]*Architecture 5 WS · 1\/1 held mark as done earlier in the lesson log of BWMC[^]*Legal competences compared/);
+      assert.match(await page.$eval('[data-comparison="candidate"] [data-done-earlier]', (link) => link.getAttribute("href")), new RegExp(`^/exam/courses/${klass.courseId}/plan`));
+      assert.match(await page.$eval("[data-when-hint]", (hint) => hint.innerText), /Nothing is lost by it/);
+      assert.match(await page.$eval('[data-focus="follow-do"]', (button) => button.innerText), /^Follow the line Mine from /);
+      assert.equal((await api(teacher, `/classes/${klass.id}/curriculum`)).json.subjects.find((each) => each.curriculumId === wmc.id).follows.history.length, 1, "nothing has changed yet");
+      await shot(page, "takeover-compared");
+
+      // Confirmed: announced with Undo, two stretches, grade 4 named by its line, the mark at today, Kubernetes open.
+      await page.waitForFunction(() => document.querySelector('[data-focus="follow-do"]')?.disabled === false, { timeout: 10000 });
+      await click(page, '[data-focus="follow-do"]');
+      assert.match(await eventually(() => announced(page), (text) => /follows the line Mine/.test(text)), /5XHBT follows the line Mine in BWMC from .+\. 1 block is open from the takeover\./);
+      assert.deepEqual((await eventually(history, (list) => list.length === 2)).map((each) => each.replace(/\d[\d./-]+\d/g, "D")), ["since D: Mine", "until D: Standard, as it stood on D"]);
+      assert.deepEqual(await page.$$eval(`.sl-exam-board-cell[data-subject="${wmc.id}"].is-earlier [data-earlier-line]`, (list) => list.map((each) => each.firstChild.textContent)), ["Standard", "Standard"]);
+      assert.deepEqual(await page.$$eval(`.sl-exam-board-cell[data-subject="${wmc.id}"] [data-earlier-block]`, (list) => list.map((each) => `${each.querySelector(".sl-exam-board-brick-title").lastChild.textContent.trim()} ${each.closest("[data-column]").dataset.column}`)), ["Backend 6", "Kubernetes 7"]);
+      assert.deepEqual(await page.$$eval(`.sl-exam-board-cell[data-subject="${wmc.id}"] .sl-exam-board-brick[data-block]`, (list) => list.map((each) => each.querySelector(".sl-exam-board-brick-title").lastChild.textContent.trim())), ["Architecture", "Queues"]);
+      assert.match(await page.$eval(`${cell(wmc.id, 5, 1)} .sl-exam-board-change`, (mark) => mark.getAttribute("aria-label")), /: changed from Standard to Mine$/);
+      assert.equal(await page.$eval(`[data-subject-head="${wmc.id}"] .sl-exam-board-open-count`, (count) => count.innerText.trim()), "1 block open from the takeover");
+      assert.match(await page.$eval(".sl-exam-board-open", (list) => list.innerText.replace(/\s+/g, " ")), /Kubernetes 4 SS · 0\/1 held/);
+      await page.waitForSelector('[data-comparison="last"] [data-compared="open"]', { timeout: 10000 });
+      assert.match(await page.$eval('[data-comparison="last"]', (box) => box.innerText.replace(/\s+/g, " ")), /^Takeover on .+: Mine Open \(1\)/);
+      // The mark stays inside its cell, and the flag covers no brick.
+      assert.ok(await page.$eval(`${cell(wmc.id, 5, 1)}`, (cellElement) => {
+        const frame = cellElement.getBoundingClientRect();
+        const flag = cellElement.querySelector(".sl-exam-board-change").getBoundingClientRect();
+        const brickTop = Math.min(...[...cellElement.querySelectorAll(".sl-exam-board-brick")].map((each) => each.getBoundingClientRect().top));
+        return flag.left >= frame.left - 0.5 && flag.right <= frame.right + 0.5 && flag.bottom <= brickTop + 0.5;
+      }), "the flag of the change stands in its cell above the bricks");
+      assert.ok(await page.$$eval("[data-earlier-block]", (list) => list.every((each) => each.getBoundingClientRect().right <= each.closest(".sl-exam-board-cell").getBoundingClientRect().right + 0.5)), "a brick of an earlier line stays inside its cell");
+      await shot(page, "takeover-board");
+
+      // Nothing moves into a semester of the earlier line: by keyboard and by dragging, and the page says why.
+      await page.focus(brick(wmc.blocks.Architecture));
+      await altArrow(page, "ArrowLeft");
+      assert.match(await eventually(refused, (text) => text.length > 0), /until .+, 5XHBT followed the line Standard in BWMC, and this semester stays as it was/);
+      await page.$$eval(".sl-exam-refusal-close", (list) => list.forEach((each) => each.click()));
+      await drag(page, brick(wmc.blocks.Architecture), cell(wmc.id, 4, 2));
+      assert.match(await eventually(refused, (text) => text.length > 0), /5XHBT followed the line Standard/);
+      await page.$$eval(".sl-exam-refusal-close", (list) => list.forEach((each) => each.click()));
+      assert.deepEqual(await bricks(page, wmc.id), ["Backend 4 WS", "Kubernetes 4 SS", "Architecture 5 WS", "Queues 5 SS"]);
+      assert.equal(await page.$(`[data-earlier-block="${wmc.blocks.Backend}"][data-draggable]`), null, "a brick of the earlier line is no drag source");
+
+      // Placing what is open: a change of the class's own, and nothing is open any more; Undo brings it back.
+      await click(page, `[data-open-place="${wmc.blocks.Kubernetes}"]`);
+      assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 5 WS")), ["Backend 4 WS", "Kubernetes 4 SS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"], "the block stands twice: where the class was to be taught it, and where it is placed now");
+      assert.match(await eventually(() => announced(page), (text) => /Kubernetes is now in 5 WS|plans this subject for itself/.test(text)), /5XHBT now plans this subject for itself: a copy of the line Mine/);
+      assert.equal(await page.$(".sl-exam-board-open-count"), null);
+      // Several notices stand on the page by now: the one of this change is taken back.
+      const undoOf = (words) => page.evaluate((text) => [...document.querySelectorAll(".sl-exam-undo-notice")].filter((notice) => notice.textContent.includes(text)).at(-1).querySelector(".sl-exam-undo").click(), words);
+      await undoOf("Kubernetes");
+      await page.waitForSelector(".sl-exam-board-open-count", { timeout: 10000 });
+
+      // A phone and both themes: nothing wider than the screen, every new text readable on its ground.
+      const setDark = (dark) => page.evaluate((on) => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on)), dark);
+      const faint = (selectors) =>
+        page.evaluate((list) => {
+          const channels = (colour) => colour.match(/[\d.]+/g).map(Number);
+          const light = (colour) => {
+            const [r, g, b] = channels(colour).map((value) => (value / 255 <= 0.03928 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const ground = (element) => {
+            for (let each = element; each; each = each.parentElement) {
+              const colour = getComputedStyle(each).backgroundColor;
+              if (channels(colour).length === 3 || channels(colour)[3] === 1) return colour;
+            }
+            return getComputedStyle(document.body).backgroundColor;
+          };
+          return list.flatMap((selector) => {
+            const found = [...document.querySelectorAll(selector)];
+            if (found.length === 0) return [`${selector}: missing`];
+            return found.flatMap((element) => {
+              const [text, back] = [light(getComputedStyle(element).color), light(ground(element))];
+              const ratio = (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+              return ratio >= 4.5 ? [] : [`${selector}: ${ratio.toFixed(2)}`];
+            });
+          });
+        }, selectors);
+      const parts = ["[data-earlier-line]", "[data-earlier-block] .sl-exam-board-brick-title", ".sl-exam-board-change", ".sl-exam-board-open-count", ".sl-exam-board-history li", ".sl-exam-board-comparison h4", ".sl-exam-board-comparison li", ".sl-exam-board-compared-words span", ".sl-exam-board-when label", ".sl-exam-board-open li"];
+      await page.setViewport({ width: 390, height: 844 });
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, '[data-comparison="last"] [data-compared="open"]');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && [...document.querySelectorAll(".sl-exam-board-sheet *")].every((element) => element.getBoundingClientRect().right <= window.innerWidth + 1)), "nothing wider than the screen");
+      assert.deepEqual(await faint(parts), []);
+      await shot(page, "takeover-phone");
+      await setDark(true);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      assert.deepEqual(await faint(parts), []);
+      await shot(page, "takeover-phone-dark");
+      await setDark(false);
+      await page.setViewport(before);
+
+      // The last change is taken back after its question: one stretch again, and the class follows what it followed.
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, '[data-focus="take-back"]');
+      assert.ok(await page.$('[data-focus="move-day-do"]'), "the day of the last change can be moved");
+      await click(page, '[data-focus="take-back"]');
+      await page.waitForSelector("[data-take-back]", { timeout: 10000 });
+      assert.match(await page.$eval("[data-take-back]", (group) => group.innerText.replace(/\s+/g, " ")), /Take back the change of .+\?[^]*holds until today again: Standard\.[^]*This cannot be undone\./);
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus ?? null), "take-back-confirm");
+      await click(page, '[data-focus="take-back-confirm"]');
+      assert.match(await eventually(() => announced(page), (text) => /Change taken back/.test(text)), /Change taken back: in BWMC, Standard holds for 5XHBT again\./);
+      assert.deepEqual([await history(), await page.$(".sl-exam-board-change"), await page.$(".sl-exam-board-cell.is-earlier")], [[], null, null]);
+      assert.equal(await page.$eval("[data-follows]", (told) => told.innerText.trim()), "Follows the default line Standard (nobody).");
+
+      // Undo of a change with a day puts the one stretch back.
+      await page.select('[data-focus="follow-line"]', String(mine));
+      await page.waitForFunction(() => document.querySelector('[data-focus="follow-do"]')?.disabled === false && document.querySelector('[data-comparison="candidate"] h4') !== null, { timeout: 10000 });
+      await click(page, '[data-focus="follow-do"]');
+      await eventually(history, (list) => list.length === 2);
+      await undoOf("follows the line Mine");
+      assert.deepEqual(await eventually(history, (list) => list.length === 0), []);
+
+      // A colleague's subject: the history and the comparison of the last change to read, no control, and who can change it.
+      const made2 = await api(admin, `/curricula/${pose.id}/lines`, { method: "POST", body: { name: "Pose line" } });
+      assert.equal(made2.status, 200);
+      const other = await api(admin, `/curricula/${pose.id}/lines`, { method: "POST", body: { name: "Pose other" } });
+      assert.equal((await api(admin, `/classes/${klass.id}/curriculum/subjects/${pose.id}/line`, { method: "PUT", body: { lineId: made2.json.id } })).status, 200);
+      assert.equal((await api(admin, `/classes/${klass.id}/curriculum/subjects/${pose.id}/line`, { method: "PUT", body: { lineId: other.json.id, from: today } })).status, 200);
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${pose.id}`, ".sl-exam-board-history");
+      assert.deepEqual((await history()).map((each) => each.replace(/\d[\d./-]+\d/g, "D")), ["since D: Pose other", "until D: Pose line, as it stood on D"]);
+      await page.waitForSelector('[data-comparison="last"] h4', { timeout: 10000 });
+      assert.deepEqual([await page.$('[data-focus="follow-do"]'), await page.$('[data-focus="take-back"]'), await page.$('[data-focus="move-day-do"]'), await page.$(".sl-exam-board-when")], [null, null, null, null]);
+      assert.match(await sheetText(page), /Who teaches BPOSE in 5XHBT changes it for that class\./);
+      assert.equal((await api(teacher, `/classes/${klass.id}/curriculum/subjects/${pose.id}/line/change`, { method: "DELETE" })).status, 403);
+    } finally {
+      await page.setViewport(before);
+    }
+  });
+
+  test("the gradebook tells what the class was assessed in last year as assessed earlier, with the school year and the class (competences)", async () => {
+    const page = teacher.page;
+    const { klass, competences } = made;
+    // Last year's course assessed `Explain CQRS`, which this year's course owes and assesses in no column.
+    const { db } = openDatabase(run.databasePath);
+    let column;
+    try {
+      const last = db.prepare("SELECT c.id FROM course c JOIN class k ON k.id = c.class_id WHERE k.name = '4xhbt' COLLATE NOCASE").get().id;
+      column = createColumn(db, last, { kind: "plusminus", date: `${start}-03-02`, name: "CQRS", competences: [competences.cqrs] });
+      setResult(db, column.id, "board-pupil", { mark: "+" });
+    } finally {
+      db.close();
+    }
+    try {
+      await openPage(page, `/exam/courses/${klass.courseId}/gradebook`, ".sl-exam-not-assessed-toggle");
+      assert.match(await page.$eval(".sl-exam-not-assessed button", (button) => button.textContent), /1 assessed earlier/);
+      assert.equal(await page.$eval(".sl-exam-not-assessed", (line) => line.dataset.assessedEarlier), "1");
+      await click(page, ".sl-exam-not-assessed-toggle");
+      const told = await page.$eval("[data-assessed-earlier]", (list) => list.innerText.replace(/\s+/g, " ").trim());
+      assert.match(told, new RegExp(`Explain CQRS – ${start - 1}/${String(start % 100).padStart(2, "0")}, 4XHBT`));
+      assert.doesNotMatch(told, /\+|points|grade/i, "no value of the earlier result");
+      assert.equal(await page.$$eval(".sl-exam-missing-mark:not([hidden])", (marks) => marks.length), 0, "nobody is missing what they were assessed in earlier");
+    } finally {
+      const again = openDatabase(run.databasePath).db;
+      try {
+        deleteColumn(again, column.id);
+      } finally {
+        again.close();
+      }
+    }
+  });
+
   test("both themes and a phone: readable bricks and tiles, the sheet below the board, nothing wider than the screen; the links that lead here", async () => {
     const page = teacher.page;
     const { wmc, klass } = made;
@@ -940,6 +1118,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       assert.ok(await narrow(), "the choice of a line: nothing wider than the screen");
       assert.deepEqual(await faint(["[data-follows]", ".sl-exam-board-follow select", ".sl-exam-board-follow button", ".sl-exam-board-tool-name"]), []);
       await page.select('[data-focus="follow-line"]', String(made.standard));
+      await click(page, '[data-focus="when-whole"]');
       await click(page, '[data-focus="follow-do"]');
       await page.waitForSelector(".sl-exam-board-back", { timeout: 10000 });
       assert.match(await page.$eval(".sl-exam-board-back", (group) => group.innerText.replace(/\s+/g, " ")), /Kubernetes: now in 5 WS, in the line in 4 SS\./);

@@ -14,13 +14,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Planung
 
-## Lehrplan über alle Schulstufen: was noch offen ist
-Der Change `subject-curriculum` (2026-12-30) hat umgesetzt: ein Lehrplan pro Fach über alle Schulstufen, Schulstufe an Block, Gesetzes-Kompetenz, Kompetenz und Stoffplanung, die Übersichtsseite, die Seite je Schulstufe, die Schulstufe des Kurses aus dem Klassennamen und das Übernehmen eines Blocks einer anderen Schulstufe. Von der ursprünglichen Idee (Gerald, 2026-12-30) ist ein Teil offen (die Fächerkoordination hat `class-curriculum` umgesetzt):
-
-**Kompetenzen über die Jahre.** Was in einer früheren Schulstufe tatsächlich beurteilt wurde, soll in der späteren zählen (dieselben Schüler:innen). Heute sagt das Notenbuch der 5. nur, dass eine in die 4. vorgezogene Kompetenz nicht mehr geschuldet ist; ob sie in der 4. wirklich beurteilt wurde, sagt es nicht. Vor einem Change zu klären: Woran wird ein:e Schüler:in über die Jahre erkannt (Benutzername), und was gilt für Wiederholer:innen und Quereinsteiger:innen?
-
-Betrifft voraussichtlich die Specs `curriculum-grades`, `competences`, `gradebook`.
-
 ## class-curriculum: Reste nach dem Eintragen der Verordnungen
 Rest aus dem Change `class-curriculum` (archiviert 2027-01-01 als `2027-01-01-class-curriculum`, Tasks 11.4 und 11.5). Kein neuer Code erwartet, Arbeit über MCP an htl.dev.
 
@@ -34,9 +27,7 @@ Offen:
 Werkzeug: `AI/tools/ris-curriculum/` (`BRIEF.md` und `BRIEF_<studiengang>.md` beschreiben den Ablauf; `parse*.py` zerlegt die Anlage, `gen.py` baut die Liste wörtlich, `verify.mjs` vergleicht über einen eingeloggten Browser, `FILES=` wählt die Lehrpläne; die Namensdateien liegen je Studiengang in einem Ordner). Bekannte Lücken des Parsers: ein Satz ohne Aufzählungsstrich im Fließtext, ein Bereichswechsel mitten in der Aufzählung, Lehrstoff ohne Bereichsüberschrift, Bereichsnamen, die sich zwischen Aufgabe und Lehrstoff unterscheiden (auch nur im Strich); die `*_fix_*.py` und `mk_hel_hwe_mtrs.py` zeigen die Korrekturen.
 
 ## Nach den Vorlagen: eigene Blöcke und Linienwechsel
-Rest der Idee „Vorlagen: eine Ebene zwischen Schule und Klasse" (Gerald, 2027-01-01). Die Linie selbst (Plätze, Kernkompetenzen, Block → Kernkompetenz, Besitzer:innen, Kopie, Klasse folgt und koppelt sich ab, Selektor am Board, MCP) ist der Change `curriculum-lines`. Zugeschnitten am 2027-01-01, in dieser Reihenfolge, jeder als eigener Change nach `curriculum-lines`:
-
-**`line-takeover`: Linienwechsel mit Datum.** Eine Klasse wechselt die Linie ab einer Schulstufe oder mitten im Jahr (UC-O2, UC-M4), ohne die Vergangenheit umzustellen, und sieht pro gesetzlicher Kompetenz, was sie hatte und was die neue Linie erwartet (UC-O3). Dazu gehört der Eintrag „Kompetenzen über die Jahre" oben. Offen: Braucht es ein Datum an der Linie der Klasse, oder reicht es, dass Gehaltenes und Beurteiltes nie verschoben wird?
+Rest der Idee „Vorlagen: eine Ebene zwischen Schule und Klasse" (Gerald, 2027-01-01). Die Linie selbst (Plätze, Kernkompetenzen, Block → Kernkompetenz, Besitzer:innen, Kopie, Klasse folgt und koppelt sich ab, Selektor am Board, MCP) ist der Change `curriculum-lines`. Der Linienwechsel mit Datum samt „Kompetenzen über die Jahre“ ist der Change `line-takeover`. Übrig:
 
 **Später, ohne Zuschnitt:** Angebote gegen geplante Seiten (welche Seiten eines Blocks zählen für „was fehlt") samt Vertiefungen: ein Kurs-Kennzeichen „absichtlich nicht gemacht" neben „Done earlier", und die Frage, ob eine Seite schon im Block als optional markiert wird, die Untergrenze „mindestens eine Kernkompetenz pro gesetzlicher Kompetenz" als Warnung und die Liste für den AV, die Prognose der Abdeckung (UC-M5), zwei Verordnungen nebeneinander (`gaps.md`, Vorschlag mit Versionen), FV als eigene Rolle.
 

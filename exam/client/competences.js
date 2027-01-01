@@ -84,9 +84,17 @@ export function groupsOf(competences) {
 }
 
 /** The competences of `ids` as a list under their legal competences, or a plain one; `more(group)` may add words to a group's heading. */
-export function groupedList(competences, ids, more = () => null) {
+export function groupedList(competences, ids, more = () => null, after = () => null) {
   const named = competences.filter((competence) => ids.includes(competence.id));
-  const items = (list) => h("ul", {}, list.map((competence) => h("li", {}, competenceName(competence))));
+  const items = (list) =>
+    h(
+      "ul",
+      {},
+      list.map((competence) => {
+        const words = after(competence);
+        return h("li", {}, competenceName(competence), words ? h("span", { class: "sl-exam-quiet" }, ` – ${words}`) : null);
+      })
+    );
   const groups = groupsOf(named);
   if (!groups) return [items(named)];
   return groups.flatMap((group) => {
@@ -98,9 +106,10 @@ export function groupedList(competences, ids, more = () => null) {
 /**
  * How far a legal competence is covered, in words (`competences`): all, some
  * or none of its competences assessed, or it has none; with `earlier`, how
- * many of those count because the course did them earlier (course-done-earlier D6).
+ * many of those count because the course did them earlier (course-done-earlier D6),
+ * and with `earlierYear`, how many count by a result of an earlier school year (`line-takeover`).
  */
-export const coverageWords = (state, earlier = 0) => {
+export const coverageWords = (state, earlier = 0, earlierYear = 0) => {
   const words =
     state === "all"
       ? t("exam.legalCompetences.coverage.all")
@@ -109,8 +118,11 @@ export const coverageWords = (state, earlier = 0) => {
         : state === "none"
           ? t("exam.legalCompetences.coverage.none")
           : t("exam.legalCompetences.coverage.empty");
-  return earlier > 0 ? `${words}, ${t("exam.legalCompetences.coverage.earlier", { count: earlier })}` : words;
+  return [words, earlier > 0 ? t("exam.legalCompetences.coverage.earlier", { count: earlier }) : null, earlierYear > 0 ? t("exam.legalCompetences.coverage.earlierYear", { count: earlierYear }) : null].filter(Boolean).join(", ");
 };
+
+/** "2026/27, 4CHIF": where an earlier school year assessed a competence (`competences`, assessed earlier). Never a value of that result. */
+export const earlierWhere = (where) => (where ? t("exam.competences.earlierWhere", { year: where.year, class: String(where.class ?? "").toUpperCase() }) : "");
 
 /** "Grade 4" (`curriculum-grades`). */
 export const gradeName = (grade) => t("exam.grades.grade", { grade });
@@ -1334,6 +1346,12 @@ export const namesOf = (competences, ids) => competences.filter((competence) => 
 /** What a column assesses, as ids: from the curriculum and its own. */
 export const assessedIds = (column) => [...new Set([...(column.competences?.inherited ?? []), ...(column.competences?.own ?? [])])];
 
+/** The competences of `earlier`, `[{ id, year, class }]`, under their legal competences, each with its school year and class. */
+function earlierList(competences, earlier, more) {
+  const where = new Map(earlier.map((each) => [each.id, each]));
+  return groupedList(competences, [...where.keys()], more, (competence) => earlierWhere(where.get(competence.id)));
+}
+
 /**
  * The mark at a student who misses an assessment (`gradebook-sheet`): a sign
  * with the number of competences, which name themselves on mouse-over and
@@ -1343,12 +1361,16 @@ export const assessedIds = (column) => [...new Set([...(column.competences?.inhe
 export function missingMark(competences) {
   let missing = [];
   const count = h("span", { "aria-hidden": "true" });
+  let earlier = [];
   const mark = withTip(h("button", { type: "button", class: "sl-exam-missing-mark", "data-sl-reads": "", hidden: true }, icon("triangle-alert"), count), () => [
     h("strong", {}, t("exam.competences.missingSentence")),
     ...groupedList(competences, missing),
+    // What the student brings from an earlier school year, with the year and the class, so that nobody looks for it in this sheet.
+    ...(earlier.length > 0 ? [h("strong", {}, t("exam.competences.assessedEarlierHeading")), ...earlierList(competences, earlier)] : []),
   ]);
-  mark.show = (ids = []) => {
+  mark.show = (ids = [], before = []) => {
     missing = ids;
+    earlier = before;
     mark.hidden = ids.length === 0;
     count.textContent = String(ids.length);
     mark.setAttribute("aria-label", t("exam.competences.missingCount", { count: ids.length, names: namesOf(competences, ids) }));
@@ -1362,7 +1384,9 @@ export function missingMark(competences) {
  * coverage of it in words. `show(ids, coverage, earlier)` as above, `coverage`
  * the server's `[{ id, state, earlier }]` or nothing, `earlier` the ids
  * covered earlier in the course (course-done-earlier D6): counted in the
- * line and listed below the others, under their own words.
+ * line and listed below the others, under their own words; `assessedEarlier`,
+ * `[{ id, year, class }]`, those a column of the class assessed in an earlier
+ * school year, listed last with that year and class.
  */
 export function notAssessedLine(competences) {
   const text = h("span", {});
@@ -1382,15 +1406,29 @@ export function notAssessedLine(competences) {
     text
   );
   const line = h("div", { class: "sl-exam-not-assessed", hidden: true }, toggle, list);
-  line.show = (ids = [], coverage = [], earlier = []) => {
+  line.show = (ids = [], coverage = [], earlier = [], assessedEarlier = []) => {
     const states = new Map(coverage.map((each) => [each.id, each]));
-    const words = (group) => (group.legal && states.has(group.legal.id) ? coverageWords(states.get(group.legal.id).state, states.get(group.legal.id).earlier?.length ?? 0) : null);
-    line.hidden = ids.length === 0 && earlier.length === 0;
+    const words = (group) => {
+      const told = group.legal ? states.get(group.legal.id) : null;
+      return told ? coverageWords(told.state, told.earlier?.length ?? 0, told.earlierYear?.length ?? 0) : null;
+    };
+    line.hidden = ids.length === 0 && earlier.length === 0 && assessedEarlier.length === 0;
     line.dataset.earlier = String(earlier.length);
-    text.textContent = [ids.length > 0 ? t("exam.competences.notAssessed", { count: ids.length }) : null, earlier.length > 0 ? t("exam.competences.coveredEarlier", { count: earlier.length }) : null].filter(Boolean).join(" · ");
+    line.dataset.assessedEarlier = String(assessedEarlier.length);
+    text.textContent = [
+      ids.length > 0 ? t("exam.competences.notAssessed", { count: ids.length }) : null,
+      earlier.length > 0 ? t("exam.competences.coveredEarlier", { count: earlier.length }) : null,
+      assessedEarlier.length > 0 ? t("exam.competences.assessedEarlier", { count: assessedEarlier.length }) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     list.replaceChildren(
       ...groupedList(competences, ids, words),
-      ...(earlier.length > 0 ? [h("p", { class: "sl-exam-covered-earlier-heading" }, icon("history"), t("exam.competences.coveredEarlierHeading")), h("div", { class: "sl-exam-covered-earlier" }, groupedList(competences, earlier, words))] : [])
+      ...(earlier.length > 0 ? [h("p", { class: "sl-exam-covered-earlier-heading" }, icon("history"), t("exam.competences.coveredEarlierHeading")), h("div", { class: "sl-exam-covered-earlier" }, groupedList(competences, earlier, words))] : []),
+      // Assessed in an earlier school year of this class (`line-takeover`): with the year and the class, and no value.
+      ...(assessedEarlier.length > 0
+        ? [h("p", { class: "sl-exam-covered-earlier-heading" }, icon("history"), t("exam.competences.assessedEarlierHeading")), h("div", { class: "sl-exam-covered-earlier", "data-assessed-earlier": "" }, earlierList(competences, assessedEarlier, words))]
+        : [])
     );
   };
   return line;
@@ -1409,10 +1447,12 @@ export function recordSection(competences, legalCompetences = []) {
     competence.state === "assessed"
       ? h("td", {}, t("exam.competences.stateAssessed", { columns: competence.columns.join(", ") }))
       : competence.state === "missing"
-        ? h("td", { class: "sl-exam-competence-missing" }, icon("triangle-alert"), " ", h("strong", {}, t("exam.competences.stateMissing")), " ", t("exam.competences.stateMissingIn", { columns: competence.columns.join(", ") }))
+        ? h("td", { class: "sl-exam-competence-missing" }, icon("triangle-alert"), " ", h("strong", {}, t("exam.competences.stateMissing")), " ", competence.classEarlier ? t("exam.competences.stateMissingEarlier", { where: earlierWhere(competence.classEarlier) }) : t("exam.competences.stateMissingIn", { columns: competence.columns.join(", ") }))
         : competence.state === "earlier"
           ? h("td", { class: "sl-exam-competence-earlier" }, icon("history"), " ", t("exam.competences.stateEarlier"))
-          : h("td", { class: "sl-exam-quiet" }, t("exam.competences.stateOpen"));
+          : competence.state === "assessedEarlier"
+            ? h("td", { class: "sl-exam-competence-earlier" }, icon("history"), " ", t("exam.competences.stateAssessedEarlier", { where: earlierWhere(competence.earlier) }))
+            : h("td", { class: "sl-exam-quiet" }, t("exam.competences.stateOpen"));
   const row = (competence) =>
     h("tr", { "data-competence-state": competence.state }, h("th", { scope: "row" }, competenceName(competence), competence.description ? h("span", { class: "sl-exam-record-competence-text" }, competence.description) : null), state(competence));
   // A legal competence heads its competences with its coverage; it carries no grade and no percentage.
@@ -1422,7 +1462,7 @@ export function recordSection(competences, legalCompetences = []) {
     legalCompetences.length === 0
       ? competences.map(row)
       : [
-          ...legalCompetences.flatMap((legal) => [heading(legalName(legal), coverageWords(legal.coverage, legal.earlier?.length ?? 0), legal.coverage), ...competences.filter((competence) => competence.legalId === legal.id).map(row)]),
+          ...legalCompetences.flatMap((legal) => [heading(legalName(legal), coverageWords(legal.coverage, legal.earlier?.length ?? 0, legal.earlierYear?.length ?? 0), legal.coverage), ...competences.filter((competence) => competence.legalId === legal.id).map(row)]),
           ...(unlinked.length > 0 ? [heading(t("exam.legalCompetences.without"), ""), ...unlinked.map(row)] : []),
         ];
   return h(

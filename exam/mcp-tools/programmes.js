@@ -14,16 +14,21 @@
 import { z } from "zod";
 
 import { boardClass, boardOf } from "../class-board.js";
+import { blockOf } from "../curriculum.js";
 import { needsOf, needStates, placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse } from "../class-curriculum.js";
 import { missingOf } from "../competences.js";
-import { ForbiddenError, InvalidInputError, NotFoundError } from "../classes.js";
+import { ForbiddenError, InvalidInputError, NotFoundError, viennaToday } from "../classes.js";
 import { curriculumOfBlock } from "../curriculum.js";
 import { classScope, identityOf } from "../gate.js";
-import { followLine, lineRow, mayChangeClass, namedOwners } from "../lines.js";
+import { changeLineFrom, checkChangeDay, followLine, lineRow, mayChangeClass, moveLineChange, namedOwners, takeBackLineChange } from "../lines.js";
+import { compareLine } from "../takeover.js";
 import { recorded } from "../planning-marks.js";
 import { deleteProgramme, getProgramme, listProgrammes, setProgramme } from "../programmes.js";
 import { layersText, lineAddressing } from "./lines.js";
 import { competenceViews, destroys, id, reads, writes } from "./shared.js";
+
+/** A day as a tool argument. */
+const dayArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 
 const lessonsArg = z.array(z.number().int()).describe("The weekly lessons of the grades 1 to 5 as the table of lessons names them, five whole numbers from 0 to 20, e.g. [0, 0, 0, 3, 3]; 0 is a grade the subject is not taught in, and at least one is above 0.");
 
@@ -41,6 +46,11 @@ function blockView(block, shown) {
     ...(held ? { held } : {}),
     ...(assessed !== undefined ? { assessed } : {}),
   };
+}
+
+/** A brick of an earlier line of a class (`line-takeover`): the block as that line had it, with `ofLine`, the line's name (null for the class's own planning then) and the day its stretch ended. */
+function pastView({ ofLine, inChange, ...block }, shown) {
+  return { ...blockView(block, shown), grade: block.grade, semester: block.semester, label: semesterLabel(block), ofLine: { name: ofLine.name, own: ofLine.own, until: ofLine.until }, ...(inChange ? { inChange: true } : {}) };
 }
 
 /** Needs with the titles of both blocks and where each stands in the layer shown. */
@@ -73,10 +83,15 @@ const useText =
   "`use: true` teaches a block left out again, where the layer had it. Neither removes anything: the block's items, what it covers in the layer, the ticks, held lessons and assessments stay. " +
   "The answer says `used`, whether the layer then teaches the block, `missing`, the competences no used block covers because of this block (`label`, `name`, and `blocks` with `reason` `left` or `notTaken`), and `openNeeds`, the needs it leaves open: a block the layer uses that needs one it does not use. Being missing refuses nothing.";
 
-/** What a class follows in a subject: the line, or for a class planned for itself its own copy with since when and copied from which line. */
-function followsView({ line, chosen, own }) {
-  if (own) return { line: { id: line.id, name: null, owners: [] }, chosen, own, since: line.cutAt ?? null, copiedFrom: line.copiedFrom ?? null };
-  return { line: line ? { id: line.id, name: line.name, owners: line.owners } : null, chosen, own };
+/** A class's stretches in a subject as the tools answer them: `from` and `until` as days or null, the line's id and name or `own` for the class's own planning, the line a copy was made from, and for a stretch that ended `ended` with `copiedAt`, the day its copy was made. */
+const historyView = (history) =>
+  history.map(({ from, until, lineId, name, own, copiedFrom, closed, closedAt }) => ({ from, until, lineId, name, own, copiedFrom: copiedFrom ?? null, ended: closed, ...(closed ? { copiedAt: closedAt } : {}) }));
+
+/** What a class follows in a subject: the line, or for a class planned for itself its own copy with since when and copied from which line; and its stretches. */
+function followsView({ line, chosen, own, history }) {
+  const stretches = history ? { history: historyView(history) } : {};
+  if (own) return { line: { id: line.id, name: null, owners: [] }, chosen, own, since: line.cutAt ?? null, copiedFrom: line.copiedFrom ?? null, ...stretches };
+  return { line: line ? { id: line.id, name: line.name, owners: line.owners } : null, chosen, own, ...stretches };
 }
 
 /** A line as a board names it for a subject. */
@@ -188,6 +203,9 @@ export function programmeTools(db, { tool, seen, directory }) {
         "`unusedNeeds` lists the blocks the layer uses that need a block it does not use, with `reason` (`left`: left out, `notTaken`: offered and not taken). " +
         "For a class each subject also says `follows`: `line` (`id`, `name`, `owners`; null when the curriculum has no default line and the class chose none), `chosen` (false: it follows the default line because it chose none), `own` - true when the class is planned for itself: `line` is then its own copy (`name` null), with `since`, when it was cut loose, and `copiedFrom`, the line its copy was made from (`id`, `name`; `gone` once that line is deleted) -, " +
         "and `proposed`, the lines of the teachers the timetable names in the subject there. " +
+        "`follows.history` lists the class's stretches in the subject, oldest first: a class's line holds from a day (set_class_line with `from`). Each with `from` and `until` (`YYYY-MM-DD`; null for from the start and for the open one), `lineId`, `name` or `own: true` for the class's own planning, `copiedFrom`, and `ended` with `copiedAt` for a stretch that ended: it stays as the line stood that day, and nothing changes it. " +
+        "A class with more than one stretch shows each semester by the line that held on its last day, and the semester that runs today and the later ones by today's line: `earlierSemesters` names those semesters with `line` and `until`; a block such a line had there is among `blocks` (or `left`) with `ofLine` (`name`, `until`) and cannot be changed; " +
+        "a block today's line teaches in such a semester is not among `blocks`, and is listed in `open` with `held` when the class has not held all of it (open from the takeover): place it for the class with set_class_block. `inChange` marks a block of the earlier line begun before the day in the semester of the change; a block can so stand twice. `changes` are the days of the changes with the two lines' names. " +
         "`needs` lists what blocks need (`block` and `needs`, each with `blockId`, `title`, `subject` and where it stands in the layer shown); `beforeNeeds`, the blocks that stand in an earlier semester than a block they need, and `sameSemester`, those in the same one. " +
         "For a class, each block carries `held` (`done` of `total` pages and online tests the class's lesson logs hold as held by `date`, in any of its school years, and `state`: `all`, `some`, `none`, `open` once the block's semester is over for the class, `empty`) " +
         "and `assessed` (the same for the competences it covers, by gradebook columns dated up to `date`; null for a block that covers none); `years` names the class's school year of each grade (`25/26`). " +
@@ -216,12 +234,14 @@ export function programmeTools(db, { tool, seen, directory }) {
         return {
           ...rest,
           shown: shown.kind === "class" ? { kind: "class", classId: shown.classId, name: shown.name, grade: shown.grade, years: shown.years.map(({ grade, name, yearId, closed }) => ({ grade, name, held: yearId !== null, closed })) } : shown,
-          subjects: subjects.map(({ blocks, left, offers, missing, legalCompetences, competences, family: _family, lines, follows, proposed, lineId: _layer, mine: _mine, ...subject }) => ({
+          subjects: subjects.map(({ blocks, left, offers, missing, legalCompetences, competences, family: _family, lines, follows, proposed, lineId: _layer, mine: _mine, past = [], pastCompetences: _pastCompetences, pastColumns, changes, open, ...subject }) => ({
             ...subject,
             lines: lines.map(lineName),
             ...(follows ? { follows: followsView(follows), proposed: proposed.map(lineName) } : {}),
-            blocks: blocks.map((block) => blockView(block, shown)),
-            left: left.map((block) => blockView(block, shown)),
+            // A class that changed its line from a day on (`line-takeover`): the semesters earlier lines draw, the marks of the changes and what is open from the takeover.
+            ...(pastColumns ? { earlierSemesters: pastColumns.map(({ grade, semester, name, own, until }) => ({ grade, semester, label: semesterLabel({ grade, semester }), line: name, own, until })), changes, open: open.map((block) => ({ ...block, label: semesterLabel(block) })) } : {}),
+            blocks: [...past.filter((block) => block.used).map((block) => pastView(block, shown)), ...blocks.map((block) => blockView(block, shown))],
+            left: [...past.filter((block) => !block.used).map((block) => pastView(block, shown)), ...left.map((block) => blockView(block, shown))],
             offers: offers.map((block) => blockView(block, shown)),
             ...(subject.curriculumId === curriculumId ? { legalCompetences: competenceViews(legalCompetences), competences: competenceViews(competences), missing: missingViews(missing) } : {}),
           })),
@@ -240,14 +260,16 @@ export function programmeTools(db, { tool, seen, directory }) {
         "or with `school: true` returns it to the school's place. A class that still follows a line (German Vorlage) is cut loose by the call: it gets its own copy of what it followed and follows that line no more; the answer says so in `cutLoose`, with the line it followed. " +
         "Only the departure is stored: a place that is the school's takes it back. The block itself - its items, lesson plans and needs - is unchanged; " +
         "the class's course of that grade then works on the block (its lesson log's panel lists it, the competences it covers are owed there), and the course of the grade it left does not. " +
-        "Yours to call as an admin, or as a teacher who sees the class and whom the timetable of the class's current school year names in a lesson of that subject; refused otherwise, and for a grade the programme names no lessons of the subject for. " +
+        "Yours to call as an admin, or as a teacher who sees the class and whom the timetable of the class's current school year names in a lesson of that subject; refused otherwise, for a grade the programme names no lessons of the subject for, and - for a class that changed its line from a day on - for a semester an earlier line of the class draws (get_class_curriculum, `earlierSemesters`): the answer names the day that stretch ended. " +
         `${useText} \`use\` for a class that still follows a line cuts the class loose, as a place does. ` +
         "A semester is told as `5 WS` or `4 SS` (`label`), never as `4.1`, which is a legal competence's number. Answers `block` with where it stands for the class (`grade`, `semester`, `label`, `school`, `moved`, `offered`, `used`), `used`, `missing`, `openNeeds`, `cutLoose` and `beforeNeeds`, the blocks that then stand before what they need. Ask the teacher before you call it.",
       inputSchema: { classId: id("class"), blockId: id("block"), ...placeArgs },
       annotations: { ...writes, idempotentHint: true },
       handler: async ({ classId, blockId, ...place }, req) => {
         const curriculumId = curriculumOfBlock(db, blockId);
-        const written = await address.write(req, { classId, curriculumId }, (lineId) => writeBlock(lineId, blockId, place, { programmeId: programmeOf(classId), username: identityOf(req) }));
+        // Where the write would put the block: the place sent, the school's for the way back, else where it stands for the class.
+        const into = place.grade !== undefined || place.semester !== undefined ? { grade: place.grade, semester: place.semester } : place.school === true ? blockOf(db, blockId) : null;
+        const written = await address.write(req, { classId, curriculumId }, (lineId) => writeBlock(lineId, blockId, place, { programmeId: programmeOf(classId), username: identityOf(req) }), { blockId, place: into });
         const board = boardOf(db, { classId: written.klass.id }, await whoOf(req));
         return { block: placed(written.answer), ...useTold(curriculumId, written.lineId, blockId), cutLoose: written.cutLoose, beforeNeeds: needViews(board, board.states.before) };
       },
@@ -272,17 +294,93 @@ export function programmeTools(db, { tool, seen, directory }) {
       name: "set_class_line",
       title: "Let a class follow a line",
       description:
-        "Lets one class over all its school years follow a line (German Vorlage) of one curriculum: its courses of that subject then read the line's competences, what its blocks cover, its ticks and its places. For a class that follows a line this takes effect at once. " +
-        "A class planned for itself holds its own copy: without `confirm` the call changes nothing and answers `followed: false` with `loses` - `competences`, those only the class holds, each with `ticks`, the number of its ticks on gradebook columns and results that would go, `places`, the blocks the class places elsewhere than the line does, and `blocks`, those the class takes or leaves out otherwise than the line (`own` and `line`: whether the class's copy and the line use the block; `offered`). " +
-        "Show that to the teacher, and call it again with `confirm: true` only after they agreed: the class's copy is dropped and cannot be brought back. " +
+        "Lets one class follow a line (German Vorlage) of one curriculum: its courses of that subject then read the line's competences, what its blocks cover, its ticks and its places. A class's line holds from a day, and the class keeps a history of its lines (get_class_curriculum, `follows.history`). " +
+        "With `from`, a day `YYYY-MM-DD`, the class follows the line from that day on and `from` keeps the line followed so far for the time before: that stretch ends the day before and stays as the line stood - nothing is lost, no lesson, column, tick or copy of the class, so no `confirm` is needed, also for a class planned for itself. " +
+        "The day must not lie in the future, must lie after the day the stretch that holds today began, and in no closed school year; a refusal says which. A course of a school year that has ended keeps reading the line of that year; the course of the year the day lies in reads the new line as a whole. " +
+        "The answer then holds `stretches` and `counts`, the numbers of the comparison: blocks `open` (the line teaches them before the day, the class has not held them), `held` already, `dropped` (held by the class, not taught by the line) and `legalOpen`, the legal competences with something open. Call compare_class_line first and show the teacher what it says. " +
+        "Without `from` the line of the whole stretch that holds today is replaced, and earlier stretches stay. For a class that follows a line this takes effect at once. " +
+        "A class planned for itself holds its own copy: without `confirm` (and without `from`) the call changes nothing and answers `followed: false` with `loses` - `competences`, those only the class holds, each with `ticks`, the number of its ticks on gradebook columns and results that would go, `places`, the blocks the class places elsewhere than the line does, and `blocks`, those the class takes or leaves out otherwise than the line (`own` and `line`: whether the class's copy and the line use the block; `offered`). " +
+        "Show that to the teacher, and call it again with `confirm: true` only after they agreed: the class's copy is dropped and cannot be brought back. Use `from` with today's day once the class has held or assessed anything in the subject, so that nothing of it reads differently. " +
         "Yours to call as an admin, or as a teacher who sees the class and whom the timetable names in that subject there. Answers `followed` and `line`.",
-      inputSchema: { classId: id("class"), curriculumId: id("curriculum"), lineId: id("line"), confirm: z.boolean().optional().describe("true: drop the class's own copy and follow the line. Needed only for a class planned for itself.") },
+      inputSchema: {
+        classId: id("class"),
+        curriculumId: id("curriculum"),
+        lineId: id("line"),
+        from: dayArg.optional().describe("The day the class follows the line from, `YYYY-MM-DD`: the line followed so far stays for the time before. Left out: the line of the whole stretch that holds today is replaced."),
+        confirm: z.boolean().optional().describe("true: drop the class's own copy and follow the line. Needed only without `from`, for a class planned for itself."),
+      },
       annotations: destroys,
-      handler: async ({ classId, curriculumId, lineId, confirm }, req) => {
+      handler: async ({ classId, curriculumId, lineId, from, confirm }, req) => {
         const klass = await layerOf(req, classId, curriculumId);
         const by = { username: identityOf(req), via: "mcp" };
+        const lineTold = (line) => ({ id: line.id, name: line.name, owners: namedOwners(line.owners, address.people()) });
+        if (from !== undefined) {
+          const answer = recorded(db, { kind: "curriculum", id: curriculumId }, by, () => changeLineFrom(db, klass.cohort, curriculumId, lineId, from, by));
+          return { followed: true, from: answer.from, line: lineTold(answer.line), stretches: historyView(answer.stretches), counts: compareLine(db, klass.cohort, curriculumId).counts };
+        }
         const answer = recorded(db, { kind: "curriculum", id: curriculumId }, by, () => followLine(db, klass.cohort, curriculumId, lineId, { confirm: confirm === true }, by));
-        return { ...answer, line: { id: answer.line.id, name: answer.line.name, owners: namedOwners(answer.line.owners, address.people()) } };
+        return { ...answer, line: lineTold(answer.line) };
+      },
+    }),
+    tool({
+      name: "compare_class_line",
+      title: "Compare what a class had with what a line expects",
+      description:
+        "The comparison of a takeover, for one class and one curriculum of its programme: what the class had under the lines (German Vorlage) it followed against what a line expects. With `lineId` and `from` (a day `YYYY-MM-DD`, today when left out) it answers what a change to that line from that day on would give, before any change: call it before set_class_line with `from`. " +
+        "Without `lineId` it reads the class's last change, its line and its day; a class that never changed its line then answers `change: null`. It is computed now, stored nowhere and changes nothing. " +
+        "`change` names the line and the day (`lineId`, `name`, `date`, `candidate`). `legal` lists every legal competence of the curriculum with `had` - the competences the class's lines before the day held under it, each with `id`, `label`, `name`, `assessed` (a gradebook column of the class dated before the day assessed it, read by the line of that time) and `line`, the line it was held in - " +
+        "and `expects`, the line's competences under it, each with `id`, `label`, `name` and `state`: `assessed` (that same competence was assessed before the day), `ahead` (the line teaches it in a semester that is not over for the class on the day) or `open`; `covered` says whether anything under the legal competence was assessed before the day. Two lines that are no copies of each other hold different competences and meet only here. " +
+        "`other` holds `had` and `expects` for the competences without a legal competence. `blocks` lists `open` (the line teaches the block in a semester that is over on the day, and the class has not held every page and online test of it), `held` (taught in a semester that is not over, and held wholly already: mark it as done earlier in the course with set_done_earlier) " +
+        "and `dropped` (the class held something of it, and the line does not teach it), each with `id`, `title`, `grade`, `semester`, `label` (`4 WS`) - where the line teaches it - and `held` (`done` of `total`). `counts` are the numbers. For every teacher who sees the class; a day a change would not accept is refused with the reason.",
+      inputSchema: {
+        classId: id("class"),
+        curriculumId: id("curriculum"),
+        lineId: id("line").optional().describe("A line of the curriculum (list_lines) to compare before a change. Left out: the class's last change."),
+        from: dayArg.optional().describe("With `lineId`: the day the change would hold from. Left out: today."),
+      },
+      annotations: reads,
+      handler: async ({ classId, curriculumId, lineId, from }, req) => {
+        const klass = await classOf(req, classId);
+        if (!getProgramme(db, klass.programme.id).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+        if (lineId === undefined) return compareLine(db, klass.cohort, curriculumId);
+        const line = lineRow(db, lineId);
+        if (line.name === null || line.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+        return compareLine(db, klass.cohort, curriculumId, { lineId, date: checkChangeDay(db, klass.cohort, curriculumId, from ?? viennaToday()) });
+      },
+    }),
+    tool({
+      name: "move_class_line_change",
+      title: "Move the day of a class's last change of line",
+      description:
+        "Moves the day of the last change of a class's line (German Vorlage) in one subject to `from`, a day `YYYY-MM-DD`: the line followed since then holds from that day instead. Nothing else changes: the stretch before it stays as it stood when the change was made. " +
+        "The day has the limits a change has - not in the future, after the day the stretch before it began, in no closed school year -, and a refusal says which. Only the last change can be corrected; a class that never changed its line is refused. " +
+        "The same right as set_class_line. Answers `moved`, `from` and `stretches`. Ask the teacher before you call it.",
+      inputSchema: { classId: id("class"), curriculumId: id("curriculum"), from: dayArg.describe("The day the last change holds from instead, `YYYY-MM-DD`.") },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ classId, curriculumId, from }, req) => {
+        const klass = await layerOf(req, classId, curriculumId);
+        const by = { username: identityOf(req), via: "mcp" };
+        const answer = recorded(db, { kind: "curriculum", id: curriculumId }, by, () => moveLineChange(db, klass.cohort, curriculumId, from, by));
+        return { ...answer, stretches: historyView(answer.stretches) };
+      },
+    }),
+    tool({
+      name: "take_back_class_line_change",
+      title: "Take a class's last change of line back",
+      description:
+        "Takes the last change of a class's line (German Vorlage) in one subject back: the last stretch goes, and the stretch before it holds until today again. The class then follows the line that stretch was copied from, when that line still exists and the stretch was not the class's own planning; else it is planned for itself on the copy as it stood. This cannot be undone. " +
+        "When the class has been planned for itself since the change, or a competence would go that only a copy that goes still holds, the call changes nothing without `confirm` and answers `takenBack: false` with `loses` - `competences` (each with `ticks`, its ticks on gradebook columns and results that would go), `places` and `blocks`, as set_class_line tells them. " +
+        "Show that to the teacher and call it again with `confirm: true` only after they agreed. Only the last change can be taken back; a class that never changed its line is refused. The same right as set_class_line. " +
+        "Answers `takenBack`, `follows` (`line`, `chosen`, `own`) and `stretches`. Name the change to the teacher - the two lines and the day - and call it only after they agreed.",
+      inputSchema: { classId: id("class"), curriculumId: id("curriculum"), confirm: z.boolean().optional().describe("true: take the change back although something goes with it. Needed only when the answer without it says `takenBack: false`.") },
+      annotations: destroys,
+      handler: async ({ classId, curriculumId, confirm }, req) => {
+        const klass = await layerOf(req, classId, curriculumId);
+        const by = { username: identityOf(req), via: "mcp" };
+        const answer = recorded(db, { kind: "curriculum", id: curriculumId }, by, () => takeBackLineChange(db, klass.cohort, curriculumId, { confirm: confirm === true }));
+        if (!answer.takenBack) return answer;
+        const { follows, stretches, ...told } = answer;
+        return { ...told, follows: followsView({ ...follows, line: follows.line ? { ...follows.line, owners: namedOwners(follows.line.owners, address.people()) } : null, history: undefined }), stretches: historyView(stretches) };
       },
     }),
     tool({

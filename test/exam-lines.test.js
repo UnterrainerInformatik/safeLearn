@@ -76,6 +76,11 @@ const by = (username) => ({ username });
 /** A teacher who sees the classes `classIds`. */
 const teacher = (username, ...classIds) => ({ admin: false, username, scope: { all: false, classIds: new Set(classIds) } });
 const admin = { admin: true, username: "tadmin", scope: { all: true, classIds: new Set() } };
+/** What a class follows (`classLineOf`) without its history of stretches, which `exam-line-takeover.test.js` checks. */
+const followsOf = (database, cohort, curriculumId) => {
+  const { history, ...told } = classLineOf(database, cohort, curriculumId);
+  return told;
+};
 const count = (sql, ...params) => db.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get(...params).n;
 
 /**
@@ -210,7 +215,7 @@ describe("a curriculum holds lines", () => {
     const made = school();
     const standard = createLine(db, made.id, { name: "Standard" });
     const dent = createLine(db, made.id, { name: "Dent" }, by("tdent"));
-    assert.deepEqual(classLineOf(db, made.a.cohort, made.id), { line: null, chosen: false, own: false });
+    assert.deepEqual(followsOf(db, made.a.cohort, made.id), { line: null, chosen: false, own: false });
     assert.deepEqual(setDefaultLine(db, made.id, standard), { curriculumId: made.id, defaultLineId: standard });
     assert.deepEqual([getLine(db, standard).default, getLine(db, dent).default], [true, false]);
     assert.deepEqual([effectiveLineId(db, made.a.cohort, made.id), effectiveLineId(db, made.b.cohort, made.id), effectiveLineId(db, null, made.id)], [standard, standard, standard]);
@@ -330,7 +335,7 @@ describe("a class that is planned for itself holds a copy", () => {
     const made = withStandard();
     const moved = firstMove(made);
     moved.restore();
-    assert.deepEqual([classLineOf(db, made.a.cohort, made.id), count("line WHERE name IS NULL"), count("class_line")], [{ line: getLine(db, made.line), chosen: false, own: false }, 0, 0]);
+    assert.deepEqual([followsOf(db, made.a.cohort, made.id), count("line WHERE name IS NULL"), count("class_line")], [{ line: getLine(db, made.line), chosen: false, own: false }, 0, 0]);
     assert.deepEqual(heldOf(made.id, effectiveLineId(db, made.a.cohort, made.id)).places, [["Threads", 4, 2]]);
     // Chosen before the cut: chosen again after the Undo.
     const dent = createLine(db, made.id, { name: "Dent", copyOf: made.line }, by("tdent"));
@@ -651,7 +656,7 @@ describe("what was stored before lines is carried over (migration 068)", () => {
     assert.deepEqual([linesOf(carried, made.dbi), defaultLineId(carried, made.dbi)], [[], null]);
     const follows = classLineOf(carried, { letters: "chif", entry: 2022 }, made.dbi);
     assert.deepEqual([follows.own, follows.line.copiedFrom, held(follows.line.id, made.dbi)], [true, null, { competences: [], covers: {}, pages: {}, setups: [], places: [["SQL", 5, 1, "tdent"]] }]);
-    assert.deepEqual(classLineOf(carried, { letters: "ahif", entry: 2022 }, made.dbi), { line: null, chosen: false, own: false });
+    assert.deepEqual(followsOf(carried, { letters: "ahif", entry: 2022 }, made.dbi), { line: null, chosen: false, own: false });
   });
 
   test("the old tables and columns are gone, every reference holds, and the step reports what it did", () => {

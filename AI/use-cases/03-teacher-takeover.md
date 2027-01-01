@@ -12,18 +12,21 @@ and other blocks than the class has followed so far.
 
 **Missing**
 - Done (`curriculum-lines`): the sheet of the subject names the line the class follows with its owners, or "eigene Planung seit ..., kopiert von ...". Who moved a single block is told at the brick.
-- The past is not kept apart: a class that changes its line changes it for all its years (`line-takeover`, UC-O2).
+- Done (`line-takeover`): the sheet lists the class's lines over time ("seit 13.09.2027: Maier", "bis 12.09.2027: Standard, Stand vom 13.09.2027"), and the board shows each semester by the line that held in it.
+- Done (`line-takeover`): what the class was assessed in under the former teacher counts in the new teacher's gradebook as "früher beurteilt", with the school year and the class and without a value.
 
 ## UC-O2: Plan anew for oneself
 
 **Wants:** from grade 5 on the class follows the new teacher's line, without changing what grade 4 was.
 
 **Today**
-- The new teacher changes the class's layer block by block and KK by KK.
+- A class's line holds from a day (`line-takeover`): the teacher chooses the line "ab" a day, the line followed so far stays for the time before as it stood, and nothing is lost or confirmed. Also for a class planned for itself, whose copy stays as its earlier stretch.
+- A stretch that ended is closed: its semesters on the board keep that line's blocks and KKs, and no move, take, leave or link changes them. A course of an ended school year reads the line of that year.
+- The last change can be corrected: its day moved, or the change taken back.
 
 **Missing**
-- **The layer has no time.** A departure holds for the class in all its years. Moving a block that was held in grade 4 changes the picture of grade 4 too. There is no "from this school year on", and with templates no "template A until grade 4, template B from grade 5".
-- No protection of what is already held or assessed against a later move.
+- A closed stretch keeps its own departures, not the school's standard as it stood: a block the admin moves in the standard later moves in the picture of an ended stretch too.
+- Only the last change is corrected; an earlier one is not.
 
 ## UC-O3: Replace blocks and KKs, and see what is missing
 
@@ -32,9 +35,12 @@ and other blocks than the class has followed so far.
 **Today**
 - Striking and adding KKs for the class. For blocks: the class takes an offered block and leaves one of the standard out (`subject-blocks`, UC-T3), which cuts it loose like any change of its own.
 
+- The comparison of a takeover (`line-takeover`), on the sheet of the subject before the change and after it, and over MCP (`compare_class_line`): per GK what the class had and was assessed in against what the line expects (assessed, still to come, open), and the blocks that are open (taught before the day, not held), held already (with the way to mark them as done earlier in the course) and not taught by the line.
+- A block the new line teaches in a semester that is over stands nowhere on the board and is counted at the row head as open from the takeover; placing it for the class is a change of the class's own.
+
 **Missing**
-- **No comparison of two lines for one class**: held and assessed under the old order against what the new order still expects. This is the core of the takeover and exists nowhere.
 - Prerequisites are checked against places in the grid, not against what the class actually held.
+- Two lines that are no copies of each other meet only in the GKs: a KK worded anew in the new line is open there although the class had the matter.
 
 ## UC-O4: An unfamiliar order
 

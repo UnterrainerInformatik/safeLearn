@@ -13,12 +13,13 @@
 
 import { z } from "zod";
 
-import { boardClass } from "../class-board.js";
+import { boardClass, refusePastSemester } from "../class-board.js";
+import { placesOf } from "../class-curriculum.js";
 import { cohortOf, ForbiddenError, getYear, InvalidInputError, NotFoundError } from "../classes.js";
 import { competencesOf } from "../competences.js";
 import { renameCurriculum } from "../curriculum.js";
 import { actsAsAdmin, classScope, identityOf } from "../gate.js";
-import { createLine, defaultLineId, deleteLine, followersOf, getLine, lineRow, linesOf, mayChangeClass, namedOwners, requireLineChange, setDefaultLine, updateLine, withLineChange } from "../lines.js";
+import { createLine, defaultLineId, deleteLine, effectiveLineId, followersOf, getLine, lineRow, linesOf, mayChangeClass, namedOwners, requireLineChange, setDefaultLine, updateLine, withLineChange } from "../lines.js";
 import { recorded } from "../planning-marks.js";
 import { getProgramme } from "../programmes.js";
 import { destroys, id, reads, writes } from "./shared.js";
@@ -73,11 +74,18 @@ export function lineAddressing(db, { seen, directory }) {
    * Runs `change(lineId)` in the layer a writing tool names, recorded with
    * its author. Answers `{ answer, line, cutLoose, curriculumId, klass }`:
    * `line` the line written, `cutLoose` for a class whether this call cut it
-   * loose, with `from`, the line it followed.
+   * loose, with `from`, the line it followed. `touched`, `{ blockId, place }`,
+   * names the block a class's write touches.
    */
-  const write = async (req, address, change) => {
+  const write = async (req, address, change, touched = null) => {
     const layer = await targetOf(req, address);
     const by = { username: identityOf(req), via: "mcp" };
+    // A class's write that touches a semester an earlier line of the class draws is refused (`class-curriculum`):
+    // `touched` names the block and, when the write places it, where.
+    if (layer.klass && touched) {
+      const at = touched.place ?? placesOf(db, layer.curriculumId, effectiveLineId(db, layer.klass.cohort, layer.curriculumId)).get(touched.blockId) ?? null;
+      refusePastSemester(db, layer.klass.cohort, layer.curriculumId, at);
+    }
     const result = recorded(db, { kind: "curriculum", id: layer.curriculumId }, by, () => withLineChange(db, layer.target, change, by));
     const line = getLine(db, result.lineId);
     return {
