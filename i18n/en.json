@@ -3463,6 +3463,8 @@
       "competenceReturned": "The competence applies as in the school's standard again.",
       "competenceAdded": "Competence created for {name} only.",
       "competenceAddedSchool": "Competence created in the school's standard.",
+      "editCompetences": "Edit the competences of {number}",
+      "editCompetencesWithout": "Edit the competences without a legal competence",
       "addCompetence": "New competence under {number}",
       "addCompetencePlaceholder": "New competence",
       "add": "Add",
@@ -3533,7 +3535,7 @@
       "withoutLegal": "Without a competence of the regulation",
       "taughtIn": "Lessons a week",
       "gradeLessons": "grade {grade}: {lessons}",
-      "subjectEdit": "Here you change the competences for {who}: open a competence of the regulation.",
+      "subjectEdit": "Here you change the competences for {who}: the pencil at a competence of the regulation opens its competences to change, add and remove them.",
       "legalCompetences": "Competences of the regulation",
       "legalNone": "No competence of the regulation is entered for this subject.",
       "legalElsewhere": "The administration changes the regulation's competences themselves in the subject's curriculum."

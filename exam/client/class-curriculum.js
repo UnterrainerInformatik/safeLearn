@@ -880,12 +880,19 @@ class ClassCurriculumView extends ExamElement {
           this.school ? null : h("span", {}, h("b", {}, this.className), " ", this.gradesOf(carriers, "class"), carriers.some((block) => block.moved) ? `, ${t("exam.board.departs")}` : null)
         )
       : null;
+    const toggle = (focus) => this.choose({ subject: subject.curriculumId, legal: isOpen ? null : legalId }, focus);
+    const editName = legal ? t("exam.board.editCompetences", { number: legal.number }) : t("exam.board.editCompetencesWithout");
     const item = h(
       "li",
       { "data-legal-item": String(legalId ?? "") },
       only
         ? h("div", { class: "sl-exam-board-legal is-plain" }, head)
-        : h("button", { type: "button", class: "sl-exam-board-legal", "aria-expanded": String(isOpen), "data-legal-toggle": String(legalId ?? ""), onClick: () => this.choose({ subject: subject.curriculumId, legal: isOpen ? null : legalId }, `[data-legal-toggle="${legalId ?? ""}"]`) }, icon(isOpen ? "chevron-down" : "chevron-right"), " ", head),
+        : h(
+            "div",
+            { class: "sl-exam-board-legal-head" },
+            h("button", { type: "button", class: "sl-exam-board-legal", "aria-expanded": String(isOpen), "data-legal-toggle": String(legalId ?? ""), onClick: () => toggle(`[data-legal-toggle="${legalId ?? ""}"]`) }, icon(isOpen ? "chevron-down" : "chevron-right"), " ", head),
+            can ? h("button", { type: "button", class: "sl-exam-icon-button sl-exam-board-legal-edit", "aria-pressed": String(isOpen), "aria-label": editName, title: editName, "data-legal-edit": String(legalId ?? ""), onClick: () => toggle(`[data-legal-edit="${legalId ?? ""}"]`) }, icon("pencil")) : null
+          ),
       only ? null : layers,
       h("div", { class: "sl-exam-board-comps" }, rows, adder),
       isOpen && !only ? h("div", { class: "sl-exam-board-carriers" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.carriedBy")), carriers.length === 0 ? h("span", { class: "sl-exam-quiet" }, ` ${t("exam.board.noBlock")}`) : h("ul", { class: "sl-exam-board-list" }, carriers.map((block) => this.pickBlock(block)))) : null

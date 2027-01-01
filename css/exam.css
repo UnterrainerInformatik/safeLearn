@@ -12608,6 +12608,34 @@ a.sl-exam-grade-link:hover {
   display: block;
 }
 
+/* A legal competence's row with the pencil that opens its competences for editing. */
+#markdown-content .sl-exam-board-legal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+}
+
+#markdown-content .sl-exam-board-legal-head > .sl-exam-board-legal {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+#markdown-content .sl-exam-board-legal-edit {
+  flex: none;
+  color: var(--sl-exam-text-quiet);
+}
+
+#markdown-content .sl-exam-board-legal-edit:hover,
+#markdown-content .sl-exam-board-legal-edit[aria-pressed="true"] {
+  color: var(--sl-exam-text);
+}
+
+#markdown-content .sl-exam-board-legal-edit[aria-pressed="true"] {
+  border-color: var(--sl-exam-border-solid);
+  background-color: var(--sl-exam-surface-button-hover);
+}
+
 #markdown-content .sl-exam-board-legal[aria-expanded="true"] {
   font-weight: 600;
 }

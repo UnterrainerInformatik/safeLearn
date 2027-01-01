@@ -3463,6 +3463,8 @@
       "competenceReturned": "Kernkompetenz gilt wieder wie im Standard der Schule.",
       "competenceAdded": "Kernkompetenz nur für die {name} angelegt.",
       "competenceAddedSchool": "Kernkompetenz im Standard der Schule angelegt.",
+      "editCompetences": "Kernkompetenzen von {number} bearbeiten",
+      "editCompetencesWithout": "Kernkompetenzen ohne gesetzliche Kompetenz bearbeiten",
       "addCompetence": "Neue Kernkompetenz zu {number}",
       "addCompetencePlaceholder": "Neue Kernkompetenz",
       "add": "Anlegen",
@@ -3533,7 +3535,7 @@
       "withoutLegal": "Ohne Kernkompetenz des Gesetzes",
       "taughtIn": "Wochenstunden",
       "gradeLessons": "{grade}. Schulstufe: {lessons}",
-      "subjectEdit": "Hier änderst du die Kernkompetenzen für {who}: Klapp eine Kernkompetenz des Gesetzes auf.",
+      "subjectEdit": "Hier änderst du die Kernkompetenzen für {who}: Der Stift an einer Kernkompetenz des Gesetzes öffnet ihre Kernkompetenzen zum Ändern, Hinzufügen und Entfernen.",
       "legalCompetences": "Kernkompetenzen des Gesetzes",
       "legalNone": "Für dieses Fach ist keine Kernkompetenz des Gesetzes eingetragen.",
       "legalElsewhere": "Die Kernkompetenzen des Gesetzes selbst ändert die Administration im Lehrplan des Fachs."

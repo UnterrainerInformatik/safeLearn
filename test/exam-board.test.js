@@ -406,8 +406,12 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     assert.equal((await api(teacher, `/curricula/${wmc.id}/subject`)).json.competences.find((each) => each.id === competences.cqrs).name, "Explain CQRS");
 
     // In the sheet: the legal competence opened, the way back to the school's wording, a strike, a competence of the class's own.
-    await click(page, `[data-legal-toggle="${legal}"]`);
+    // The pencil at the legal competence opens it, as its row does.
+    assert.equal(await page.$eval(`[data-legal-edit="${legal}"]`, (button) => `${button.title} ${button.getAttribute("aria-pressed")}`), "Edit the competences of 5.1 false");
+    await click(page, `[data-legal-edit="${legal}"]`);
     await page.waitForSelector(`[data-comp="${competences.cqrs}"] input`, { timeout: 10000 });
+    assert.equal(await page.$eval(`[data-legal-edit="${legal}"]`, (button) => button.getAttribute("aria-pressed")), "true");
+    assert.equal(await page.$eval(`[data-legal-toggle="${legal}"]`, (button) => button.getAttribute("aria-expanded")), "true");
     assert.match(page.url(), new RegExp(`legal=${legal}\\b`));
     assert.match(await page.$eval(`[data-legal-item="${legal}"]`, (item) => item.innerText), /Regulation\s+5 WS[^]*School\s+5\.[^]*5XHBT\s+5\.[^]*Carried by[^]*Architecture/);
     await click(page, `[data-comp="${competences.cqrs}"] button[title^="Back to the school's wording"]`);
