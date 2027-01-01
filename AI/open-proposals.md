@@ -54,6 +54,37 @@ Offen, vor oder im Proposal zu klären:
 
 Betrifft voraussichtlich `curriculum-grades`, `competences`, `curriculum`, `gradebook`, `mcp-planning-tools`, `reader-course-colours`. Die UI-Arbeit mit dem Skill `impeccable`.
 
+## Vorlagen: eine Ebene zwischen Schule und Klasse
+Idee von Gerald (2027-01-01). Baut auf `class-curriculum` auf und kommt als eigener Change, nachdem `class-curriculum` abgeschlossen und archiviert ist.
+
+**Anlass.** Jede Lehrkraft hat beim Lehrstoff eine eigene Präferenz: Reihenfolge und Kernkompetenzen. Alle WMC-Klassen von Gerald und Franz folgen dem, was heute unter „Schule" steht. Beginnt eine neue Lehrkraft, will Gerald ihr seine Linie kopieren und sie mit ihr durchgehen. Heute geht das nicht: Die neue Lehrkraft müsste ihre Linie in jeder ihrer Klassen einzeln als Abweichung eintragen, oder ein Admin legt ein zweites Curriculum an, eine Vollkopie mit Blöcken, Seiten und Ticks, die auseinanderläuft und am Board keinen Platz hat (ein Fach steht in einem Programm genau einmal und ist genau ein Curriculum).
+
+**Die Ebene.** Eine benannte Vorlage pro Fach (Curriculum) zwischen Schule und Klasse: Gesetz, Schule, Vorlage, Klasse.
+- Sie hält dasselbe wie die Ebene einer Klasse: Plätze von Blöcken (Schulstufe, Semester) und Kernkompetenzen (geändert, gestrichen, eigene). Blöcke, Seiten, Ticks und Voraussetzungen bleiben gemeinsam.
+- Sie gehört einer oder mehreren Lehrkräften (Gerald und Franz), und die ändern sie selbst, ohne Admin.
+- Eine Vorlage lässt sich kopieren: der Einstieg mit einer neuen Lehrkraft.
+- Eine Klasse folgt pro Fach einer Vorlage oder keiner (dann der Schule) und weicht wie bisher nur im Einzelfall ab (Kubernetes in der `5CHIF`).
+- Unterrichtspläne gibt es schon mehrere pro Curriculum; zu einer anderen Reihenfolge legt die Lehrkraft einen eigenen an.
+
+Von Gerald entschieden (2027-01-01):
+- **Die Schule bleibt die Basis.** Eine Vorlage speichert wie eine Klasse nur ihre Abweichung von der Schule und folgt der Schule in allem anderen. Was heute unter „Schule" steht (Geralds Linie), bleibt dort.
+- **Pfeile weg von der Schule sind richtig**, auch für das, was eine Vorlage verschiebt: Es ist eine Abweichung vom Lehrplan der Schule, und das ist Information.
+- **Die Vorlage steht im Board als Selektor**: neben dem Standard der Schule und einer Klasse wählt man dort eine Vorlage, sieht und ändert sie.
+- **Eine Klasse wählt ihre Vorlage ausdrücklich, pro Fach.** Die Vorlage der Lehrkraft aus dem Stundenplan wird nur vorgeschlagen. Sie hängt nicht automatisch an der Lehrkraft: Ein Lehrerwechsel in der 5. würde sonst rückwirkend umstellen, was die Klasse in der 4. gemacht hat.
+
+Nicht gemeint: eigene Blöcke oder eigenes Material je Vorlage (Gerald nannte Reihenfolge und Kernkompetenzen).
+
+Offen, vor oder im Proposal zu klären:
+- Die Pfeile am Board einer Klasse: einer von der Schule zum Platz der Klasse, oder unterscheidbar, was die Vorlage und was die Klasse selbst verschoben hat?
+- Wer legt eine Vorlage an, wer kopiert sie, und wer trägt Besitzer:innen ein (jede Lehrkraft, oder der Admin)? Wer wählt die Vorlage einer Klasse: die Lehrkraft des Fachs in der Klasse, wie bei der Ebene der Klasse?
+- Wechselt eine Klasse die Vorlage oder wird eine Vorlage gelöscht: Was wird aus den Abweichungen der Klasse und aus dem, was schon gehalten und beurteilt ist? Eine eigene Kernkompetenz der Vorlage kann auf Spalten des Notenbuchs angehakt sein.
+- Eine Kopie kopiert die Abweichungen; danach laufen Original und Kopie getrennt. Soll sichtbar bleiben, wovon kopiert wurde?
+- Die Schule ändert etwas, das eine Vorlage auch geändert hat: dieselbe Regel wie bei der Klasse (gleicher Platz löscht die Abweichung)?
+- Das Notenbuch schuldet, was die Klasse lehrt: die Lesart „Schule, dann Vorlage, dann Klasse" muss `placesOf` und `owed` gemeinsam tragen.
+- MCP: Tools für Vorlagen (lesen, anlegen, kopieren, ändern, einer Klasse zuweisen).
+
+Betrifft voraussichtlich `class-curriculum`, `competences`, `curriculum-grades`, `mcp-planning-tools`, `study-programmes`. Die UI-Arbeit mit dem Skill `impeccable`.
+
 # Permissions
 
 ## Foto-Import nur mit `student-images`, ohne `admin`
