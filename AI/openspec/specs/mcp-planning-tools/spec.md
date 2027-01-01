@@ -14,11 +14,11 @@ A tool that changes data SHALL write a curriculum as a whole: without an id it S
 
 A tool that changes data SHALL delete a curriculum; its description and the server's instructions SHALL say that this cannot be undone, and its answer SHALL name the courses that used the curriculum.
 
-Each of these SHALL be open to every teacher and refused to anybody else, as the curricula's pages are.
+The tools that read SHALL be open to every teacher and refused to anybody else. Creating and deleting a curriculum SHALL be open to a session acting as an admin alone. The tool that writes a curriculum as a whole SHALL also take and return the curriculum's full name; from a teacher who is not an admin it SHALL be accepted only for an existing curriculum and only when it leaves the name, the full name and the blocks, with their titles, grades, semesters and order, as they are and changes items alone, and it SHALL otherwise be refused, naming each part of the frame it would change (`curriculum`). The tools' descriptions and the server's instructions SHALL say which writes are an admin's.
 
 #### Scenario: Transferring a curriculum
 
-- **WHEN** an LLM has read a Markdown curriculum from the corpus and calls the writing tool without an id, with the name `WMC 4`, two semesters of blocks and the paths of the linked pages
+- **WHEN** an admin's LLM has read a Markdown curriculum from the corpus and calls the writing tool without an id, with the name `WMC 4`, two semesters of blocks and the paths of the linked pages
 - **THEN** the curriculum exists with those blocks and items in that order, and the answer carries its id
 
 #### Scenario: A path that names no page
@@ -33,8 +33,18 @@ Each of these SHALL be open to every teacher and refused to anybody else, as the
 
 #### Scenario: Deleting
 
-- **WHEN** a teacher has agreed and the LLM deletes a curriculum that two courses use
+- **WHEN** an admin has agreed and the LLM deletes a curriculum that two courses use
 - **THEN** the curriculum is gone, and the answer names the two courses
+
+#### Scenario: A teacher writes items
+
+- **WHEN** a teacher who is not an admin calls the writing tool for `WMC` with the blocks as they are and one more page in `JPA`
+- **THEN** the page is added
+
+#### Scenario: A teacher writes the frame
+
+- **WHEN** a teacher who is not an admin calls the writing tool for `WMC` with `Kubernetes` in another grade and a new block `GraphQL`
+- **THEN** nothing is stored, and the answer names the moved block and the new block as an admin's to change
 
 ### Requirement: A course's plan can be read over MCP
 A read-only tool SHALL return the lesson plan of a course (`lesson-plan`), for the whole school year or for a range of dates: the course's weekly lessons with weekday, period, name and teachers; per week its Monday, its notes, the tasks without a lesson in it and the sittings of the course's tests in it; per dated lesson its date, period and name, whether it takes place and otherwise the name of the time off, and its entries in order — a page with its path, its kind, its note and whether it is dead, a text, or a task brick (`lesson-log-tasks`) with whether it is the hand-out or the due brick, whether it belongs to a homework or a project, the task's id, name and due date, and its handout's path (a project's: group 1's), none without a handout; for a page or a text also whether it is held, whether it is a continuation, its "up to" and "from" when it has them, and the forecast entry it was taken over from, when it was. A page whose path is the handout of a homework or one of a project's handouts of the course SHALL say so, naming that task's id, kind and name. Per dated lesson it SHALL also name the projects running in it (`lesson-log-tasks`), each with its name and due date, apart from the entries; the tool that writes the plan SHALL neither expect nor accept them as entries. A lesson SHALL NOT be answered as held. It SHALL also return the entries without a lesson and the course's curriculum and info page. The tool that returns a course SHALL carry the course's curriculum, its info page and the calling teacher's next lesson with its entries.
@@ -356,11 +366,11 @@ A tool that changes data SHALL set the ticks of a curriculum for the pages and o
 
 The tool that writes a curriculum as a whole SHALL leave the competences and the ticks as they are.
 
-Each of these SHALL be open to every teacher and refused to anybody else, as the curricula's pages are, and a write SHALL be recorded with its author as the other planning writes are.
+The tool that reads and the tool that sets ticks SHALL be open to every teacher and refused to anybody else. The tool that writes the competences of a curriculum writes the school's competences and SHALL be open to a session acting as an admin alone (`competences`); a class's layer is written by the tool of "The class curriculum over MCP". A write SHALL be recorded with its author as the other planning writes are.
 
 #### Scenario: Entering the official competences
 
-- **WHEN** an LLM has read the official curriculum's text for the 7th and 8th semester and, after the teacher agreed, writes four competences to `WMC 4`, two for each semester, each with the official sentence as its description
+- **WHEN** an LLM has read the official curriculum's text for the 7th and 8th semester and, after the admin agreed, writes four competences to `WMC 4`, two for each semester, each with the official sentence as its description
 - **THEN** the curriculum holds the four in that order, and the answer carries their ids
 
 #### Scenario: Correcting a name keeps the ticks
@@ -396,7 +406,7 @@ A tool that changes data SHALL write the legal competences of a curriculum as a 
 
 The tool that writes the competences of a curriculum SHALL take, per entry, an optional id of a legal competence: left out, a competence SHALL keep its legal competence and a new one SHALL have none; null SHALL take it away; an id that is no legal competence of the curriculum SHALL refuse the whole call. A call that names no legal competence anywhere SHALL do what it did before. Its answer SHALL carry each competence's legal competence and label, in the competences' order.
 
-Each of these SHALL be open to every teacher and refused to anybody else, and a write SHALL be recorded with its author as the other planning writes are. The server's instructions SHALL list the new tool among those that change data, and SHALL say that an assistant proposes competences for a legal competence and writes them only after the teacher agreed.
+The read SHALL be open to every teacher and refused to anybody else; the tool that writes legal competences SHALL be open to a session acting as an admin alone. A write SHALL be recorded with its author as the other planning writes are. The server's instructions SHALL list the new tool among those that change data, and SHALL say that an assistant proposes competences for a legal competence and writes them only after the teacher agreed.
 
 #### Scenario: Reading both levels
 
@@ -410,7 +420,7 @@ Each of these SHALL be open to every teacher and refused to anybody else, and a 
 
 #### Scenario: Splitting a legal competence
 
-- **WHEN** the LLM, after the teacher agreed, writes the competences of `WMC 4` with four entries naming legal competence 1, one of them with the id of the competence that existed
+- **WHEN** the LLM, after the admin agreed, writes the competences of `WMC 4` with four entries naming legal competence 1, one of them with the id of the competence that existed
 - **THEN** the existing one keeps its ticks, three are new, and the four are labelled `1.1` to `1.4`
 
 #### Scenario: A legal competence left out
@@ -475,7 +485,7 @@ The planning tools SHALL carry what `curriculum-grades` adds, with the rights th
 - `set_legal_competences` SHALL take `grade`, `taughtGrade` and `taughtSemester`, and `set_competences` SHALL take `grade`; each SHALL refuse what the pages refuse.
 - `list_curricula` SHALL name the grades each curriculum holds blocks or legal competences in.
 - `set_lesson_plan` SHALL take the `grade` of a new lesson plan, and `list_lesson_plans` SHALL return it.
-- `get_course` SHALL return the course's `grade`, or null, and `get_lesson_log` the blocks the course takes in. `set_course_blocks` SHALL take a block of another grade in for a course or give it back, and SHALL return what the course takes in.
+- `get_course` SHALL return the course's `grade`, or null, and `get_lesson_log` the blocks of another grade that the course's class places in the course's grade (`class-curriculum`). There SHALL be no tool `set_course_blocks`.
 
 Every answer that names a competence SHALL name it by its label, as the pages do.
 
@@ -497,9 +507,72 @@ Every answer that names a competence SHALL name it by its label, as the pages do
 #### Scenario: Taking a block in
 
 - **WHEN** a teacher's client calls `set_course_blocks` for `WMC` of `5AHIF` with the block `Kubernetes` of grade 4
-- **THEN** the course takes it in, and `get_lesson_log` names it
+- **THEN** the server knows no such tool, and nothing is stored
 
 #### Scenario: A course the teacher does not see
 
-- **WHEN** a teacher who is not entered in `5BHIF` calls `set_course_blocks` for its course
+- **WHEN** a teacher who is not entered in `5BHIF` calls `get_lesson_log` for its course
 - **THEN** the course is answered as not found
+
+#### Scenario: A block the class moved
+
+- **WHEN** the class `5CHIF` places the grade 4 block `Kubernetes` in grade 5
+- **THEN** `get_lesson_log` for `WMC` of `5CHIF` names `Kubernetes` among the blocks of another grade
+
+### Requirement: Study programmes over MCP
+
+A read-only tool `list_programmes` SHALL list the study programmes (`study-programmes`) with id, name, code, source and the number of their subjects. A read-only tool `get_programme` SHALL return one programme with its subjects in order, each with the curriculum's id, name and full name and the weekly lessons of each grade, and the classes of the current school year that belong to it, as far as the caller sees them. Both SHALL be open to every teacher and refused to anybody else.
+
+A tool `set_programme` that changes data SHALL write a programme as a whole: without an id it SHALL create one, with an id it SHALL replace that programme's name, code, source and subjects by what is sent. It SHALL be all or nothing and SHALL name every refused part. A tool `delete_programme` SHALL delete a programme and SHALL say in its description that no curriculum goes with it. Both SHALL be open to a session acting as an admin alone, SHALL be recorded with their author, and SHALL be listed among the tools that change data.
+
+#### Scenario: The table of lessons, entered in one call
+
+- **WHEN** an admin's client calls `set_programme` with the name `Informatik`, the code `hif` and fourteen subjects with their lessons per grade
+- **THEN** the programme exists with the fourteen in that order, and the answer carries its id
+
+#### Scenario: A curriculum that does not exist
+
+- **WHEN** one of the subjects names a curriculum id that does not exist
+- **THEN** nothing is stored, and the answer names that subject
+
+#### Scenario: A teacher
+
+- **WHEN** a teacher who is not an admin calls `set_programme`
+- **THEN** the call is refused
+
+### Requirement: The class curriculum over MCP
+
+A read-only tool `get_class_curriculum` SHALL return the board (`class-curriculum`) of a programme's school standard, or with `classId` of a class: the subjects in order with the grades they are taught in; each block with its id, title, the school's grade and semester and, for a class, the class's grade and semester when it departs; the needs between blocks; the blocks that stand before what they need and those in the same semester; and, for a class, per block what is held and what is assessed by `date`, today when it is left out. With `curriculumId` it SHALL also return that subject's legal competences and competences as the class sees them, each competence with its label, its name, the school's name when the class changed it, and whether it is struck or the class's own. It SHALL be open to every teacher for the school's standard and for the classes the caller sees; another class SHALL be answered as not found.
+
+Tools that change data SHALL do what the board does, with the rights and refusals of `class-curriculum`, "Who may change what":
+
+- `set_class_block` SHALL place a block for a class in a grade and semester, or return it to the school's standard, and SHALL answer where the block then stands for the class and the blocks that then stand before what they need.
+- `set_class_competences` SHALL write a class's layer of one curriculum's competences as a whole: the changed, the struck and the class's own, an own one with an id changed and without an id added; an own competence of the class that is not sent SHALL be removed with its ticks. It SHALL be all or nothing, SHALL name every refused part, and SHALL answer the layer and, for each removed own competence, its name and the number of ticks that went with it.
+- `set_block_needs` SHALL replace the blocks a block needs, SHALL be open to a session acting as an admin alone, and SHALL refuse a circle with the blocks of the circle.
+
+Each write SHALL be recorded with its author, SHALL be listed among the tools that change data, and its description SHALL say whose layer it changes. Every answer SHALL write a semester as a grade and `WS` or `SS`, or as the two numbers `grade` and `semester`, and never as `4.1`.
+
+#### Scenario: Reading a class
+
+- **WHEN** a teacher's client calls `get_class_curriculum` for `5CHIF`
+- **THEN** the answer holds the subjects of `Informatik`, `Kubernetes` with the school's `4 SS` and the class's `5 WS`, and what `5CHIF` has held of each block today
+
+#### Scenario: Moving a block for a class
+
+- **WHEN** the teacher of `WMC` in `5CHIF` has agreed and the client calls `set_class_block` for `Kubernetes` with grade 5 and the first semester
+- **THEN** `5CHIF` teaches it there, and the school's standard is unchanged
+
+#### Scenario: Not the caller's subject
+
+- **WHEN** that client calls `set_class_block` for a block of `DBI` in `5CHIF`
+- **THEN** the call is refused, and nothing is stored
+
+#### Scenario: A class the caller does not see
+
+- **WHEN** a teacher not entered in `3AHIF` calls `get_class_curriculum` for it
+- **THEN** the class is answered as not found
+
+#### Scenario: Striking a competence
+
+- **WHEN** the client calls `set_class_competences` for `WMC` of `5CHIF` with `5.2.4` struck
+- **THEN** `5CHIF` no longer owes `5.2.4`, and the answer lists it as struck

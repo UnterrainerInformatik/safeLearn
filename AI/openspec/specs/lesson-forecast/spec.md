@@ -46,7 +46,7 @@ Every teacher SHALL be able to read, create and change every forecast of every c
 
 ### Requirement: The forecast is edited on a page like a plan
 
-Each forecast SHALL have a page of its own, reached from its curriculum's page. The page SHALL carry the forecast's name and its curriculum's name. It SHALL show each semester's lessons numbered, in rows of the forecast's lessons a week, or in the calendar weeks of a course while that course's dates are shown ("A lesson plan's page shows a course's dates of this year"), each lesson with its entries as a plan shows them: kind, name as a link, note, a dead page marked. The curriculum SHALL be shown beside it, each item ticked when this forecast holds an entry made from it or of the same page.
+Each forecast SHALL have a page of its own, reached from its curriculum's page. The page SHALL carry the forecast's name and its curriculum's name. It SHALL show each semester's lessons numbered, in rows of the forecast's lessons a week, or in the calendar weeks of a course while that course's dates are shown ("A lesson plan's page shows a course's dates of this year"), each lesson with its entries as a plan shows them: kind, name as a link, note, a dead page marked. The page SHALL be built as the board of a class's curriculum is (`class-curriculum`): the lessons in a grid that scrolls in a frame of its own under the heads of its columns, and the curriculum in a sheet at the right of the grid, which scrolls by itself and folds away, each block's title on the tint of the subject's colour and each item ticked when this forecast holds an entry made from it or of the same page. On a narrow screen the sheet SHALL stand below the grid.
 
 A teacher SHALL be able to:
 
@@ -670,12 +670,12 @@ The field for a new text of a lesson SHALL store what was typed on Enter and whe
 
 ### Requirement: A lesson plan's page carries its name as heading and one row of head
 
-The page of a lesson plan SHALL have the lesson plan's name as its heading. Before its grid it SHALL show that heading and one row that holds the page's tools and notices, among them its curriculum's name as a link, the lessons a week, Copy and Delete, the course whose dates it shows or the hint that choosing a course shows its dates (`A lesson plan's page shows a course's dates of this year`), and the page's save status. Everything the page showed before its grid SHALL stay reachable from that row. At a phone's width the row SHALL wrap without the page scrolling sideways.
+The page of a lesson plan SHALL have the lesson plan's name as its heading. Before its grid it SHALL show that heading and one band, joined to the grid's frame as the board's is (`class-curriculum`), that holds the page's tools and notices, among them the subject's name on its colour, its curriculum's name as a link, the lessons a week, Copy and Delete, the course whose dates it shows or the hint that choosing a course shows its dates (`A lesson plan's page shows a course's dates of this year`), and the page's save status. The band SHALL also say which courses use the lesson plan ("A lesson plan says which courses use it"). Everything the page showed before its grid SHALL stay reachable from that band. At a phone's width the band SHALL wrap without the page scrolling sideways.
 
 #### Scenario: The head of WMC 4
 
 - **WHEN** a teacher opens the lesson plan `WMC 4` with `4BHIF WMC` in the bar
-- **THEN** the page's heading reads `WMC 4`, and one row between it and the grid names the curriculum, the lessons a week and `4BHIF WMC` as the course of the dates, and offers Copy and Delete
+- **THEN** the page's heading reads `WMC 4`, and the band between it and the grid names the curriculum, the lessons a week and `4BHIF WMC` as the course of the dates, and offers Copy and Delete
 
 ### Requirement: A lesson's tools on a lesson plan stand apart and a menu of one action is a button
 
@@ -747,7 +747,7 @@ The numbers SHALL follow every change of the lesson plan without a reload. Witho
 
 ### Requirement: A lesson plan says which courses use it
 
-Below its name a lesson plan's page SHALL list the courses of school years that are not closed that chose it, by class and subject, with the year when it is not the current one, as far as the reader may see their classes; courses the reader may not see SHALL be told by their number. When no course chose it, the page SHALL say so.
+In the band above its grid a lesson plan's page SHALL list the courses of school years that are not closed that chose it, by class and subject, with the year when it is not the current one, as far as the reader may see their classes; courses the reader may not see SHALL be told by their number. When no course chose it, the page SHALL say so.
 
 Each listed course SHALL be a link that shows this page with that course's dates, and SHALL choose the course in the bar as well, so that the page and the bar never name different courses. The course whose dates are shown SHALL be marked as such, in words for assistive technology. A course chosen in the bar that uses the curriculum but did not choose this lesson plan SHALL show its dates as before, and the page SHALL say that this course does not use the lesson plan. Choosing a course here SHALL NOT change which lesson plan any course uses.
 

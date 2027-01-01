@@ -8,7 +8,7 @@ Keeps, per subject and grade, the ordered stock of topics a teacher may teach �
 
 ### Requirement: A curriculum is a named record outside the school year
 
-The exam module SHALL hold curricula. A curriculum SHALL have a name of 1 to 80 characters, unique among the curricula whatever its capitalization, and SHALL belong to no school year and no class: closing a school year, deleting a class or deleting a course SHALL leave it as it is. A name that is empty, only whitespace, too long or taken SHALL be refused.
+The exam module SHALL hold curricula. A curriculum SHALL have a name of 1 to 80 characters, unique among the curricula whatever its capitalization, and SHALL belong to no school year and no class: closing a school year, deleting a class or deleting a course SHALL leave it as it is. A name that is empty, only whitespace, too long or taken SHALL be refused. A curriculum SHALL also have a full name of at most 120 characters, which MAY be empty (`Web- und Mobile Computing`), shown wherever there is room beside the name.
 
 A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 80 characters and SHALL belong to the first or the second semester. A block SHALL hold items in an order. An item SHALL be one of:
 
@@ -19,11 +19,11 @@ A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 8
 
 A page item's kind (`material-names`) SHALL be read from the page's name and SHALL NOT be stored. A page item whose path names no page of the corpus SHALL be kept and SHALL count as dead. The same page SHALL be allowed in several items.
 
-Every teacher SHALL be able to read and to change every curriculum. A student SHALL be refused.
+Every teacher SHALL be able to read every curriculum. The **frame** of a curriculum SHALL be changed by a session acting as an admin alone: creating and deleting a curriculum, its name and full name, and adding, renaming, removing, moving and reordering its blocks. Every teacher SHALL be able to change what a block holds: to add, change, move within and between blocks, and remove its items and their notes. A write to the frame by a session that is not an admin SHALL be refused and SHALL change nothing, and a page SHALL show the frame to such a session without the controls that change it and SHALL say that the administration changes it. A student SHALL be refused.
 
 #### Scenario: A curriculum of two semesters
 
-- **WHEN** a teacher creates the curriculum `WMC 4` with the block `JPA` in the first semester holding the pages `(01) Basics (PRES)` and `(04) Queries (PRES)`, a divider and the page `(01) First JPA (EXE)`, and the block `Kubernetes` in the second semester
+- **WHEN** an admin creates the curriculum `WMC 4` with the block `JPA` in the first semester holding the pages `(01) Basics (PRES)` and `(04) Queries (PRES)`, a divider and the page `(01) First JPA (EXE)`, and the block `Kubernetes` in the second semester
 - **THEN** the curriculum holds both blocks with their items in that order, and the kinds read `PRES`, `PRES` and `EXE`
 
 #### Scenario: A note on a page
@@ -33,7 +33,7 @@ Every teacher SHALL be able to read and to change every curriculum. A student SH
 
 #### Scenario: A name that is taken
 
-- **WHEN** a teacher creates a curriculum named `wmc 4` while `WMC 4` exists
+- **WHEN** an admin creates a curriculum named `wmc 4` while `WMC 4` exists
 - **THEN** it is refused and no curriculum is created
 
 #### Scenario: A page that was moved
@@ -55,6 +55,21 @@ Every teacher SHALL be able to read and to change every curriculum. A student SH
 
 - **WHEN** a teacher adds the online test `ACID and BASE` to the block `Architecture`
 - **THEN** the block holds it after its other items, shown as an online test, and a second one named `acid and base` is refused
+
+#### Scenario: A teacher fills a block
+
+- **WHEN** a teacher who is not an admin adds the page `(05) Criteria API (PRES)` to the block `JPA`
+- **THEN** the block holds it
+
+#### Scenario: A teacher changes the frame
+
+- **WHEN** a teacher who is not an admin renames the block `JPA`, adds a block or deletes the curriculum
+- **THEN** each is refused, and the curriculum is unchanged
+
+#### Scenario: The page without admin
+
+- **WHEN** a teacher who is not an admin opens a curriculum's page
+- **THEN** the blocks show no control that renames, moves or removes them, none adds a block, and the page says that the administration changes the frame
 
 ### Requirement: Curricula are listed and edited on pages of their own
 
@@ -279,201 +294,181 @@ A student of a course that uses a curriculum SHALL be told, through the reader's
 
 ### Requirement: The curriculum's page lists and edits its competences
 
-A curriculum's page SHALL show its legal competences and its competences (`competences`) in a section of their own before the semesters, as a ruled list in two levels: each legal competence as a group row with its number, its name, its semester and the number of its competences, and below it its competences, each with its label, its name and its semester (first, second, or whole year). Competences without a legal competence SHALL stand in a last group named so, shown only while it has members; in a curriculum without legal competences the competences SHALL be listed without any group row. The section SHALL fold to its heading with the numbers of legal competences and of competences and SHALL remember that in the browser, per curriculum, as blocks do. On that page a teacher SHALL be able to:
+A curriculum's first page (`curriculum-grades`) SHALL show its legal competences and its competences (`competences`) in its grid, each as a card with its number or label and its name, and SHALL NOT list them a second time. Choosing the card of a legal competence or of one of its competences SHALL open that legal competence in the sheet at the side of the grid: its number, its name, the number of its competences and the fields of its places, and below it its competences, each with its label, its name, its semester and the legal competence it stands under. Choosing a competence without a legal competence SHALL open the competences without one that its grade teaches, named so. The cards of what the sheet shows SHALL be marked in the grid; choosing the card again, the sheet's close button and Escape SHALL close what was opened, the focus going back to the card. The page of a grade SHALL list that grade's competences under their legal competences for reading, and SHALL lead to the first page to change them. On the first page a teacher who may change the curriculum's frame SHALL be able to:
 
-- add a legal competence through one quiet row at the list's foot, and a competence through one quiet row at the foot of each group, which adds it to that group; each opens its field on demand, stores on Enter and when the focus leaves it, and stays open for the next one;
+- add a legal competence through one quiet row in the grid, in the first semester of the grade the regulation names, and a competence through one quiet row at the foot of the group the sheet shows, which adds it to that group; a grade that holds neither SHALL offer its first competence in the grid; each opens its field on demand, stores on Enter and when the focus leaves it, and stays open for the next one;
 - rename a legal competence and a competence in place, the name being shown as text and becoming a field when worked on (`planning-bricks`);
 - change a competence's semester and description, and a legal competence's semester, description, subject matter and source, the texts in fields that open at the row and save as they change;
-- reorder the competences of a group and move a competence into another group, by dragging and by keyboard, with the announcements of a moved item naming the group and the place; and reorder the legal competences the same way, each moving with its competences;
+- reorder the competences of a group by dragging and by keyboard, and move a competence into the neighbouring group by keyboard at its group's edge, with the announcements of a moved item naming the group and the place, and the sheet following the competence into its new group; and reorder the legal competences of a grade by keyboard, each moving with its competences;
 - remove a competence, which SHALL say how many ticks go with it and SHALL offer Undo, which restores the competence at its place, with its legal competence and with every tick it had, on pages, online tests, columns and results;
 - remove a legal competence, which SHALL say how many competences lose their legal competence and that none of them and no tick is removed, and SHALL offer Undo, which restores it at its place with those competences.
 
 Each change SHALL be saved as it is made, with the page's save status telling the outcome. A refused name SHALL be told beside the field and SHALL keep the field open with what was typed.
 
-A legal competence without any competence SHALL be told as a gap in its row, by a sign and by words and not by colour alone, and the folded section's heading SHALL say how many legal competences have none.
+A legal competence without any competence SHALL be told as a gap on its card in the grid and in its row in the sheet, by a sign and by words and not by colour alone. While nothing is chosen, the sheet SHALL say how many legal competences and competences the curriculum holds.
 
-A competence's description SHALL be shown on mouse-over and on keyboard focus, wherever the page shows the competence: at its name in the list and at its label in the head of the tick columns. It SHALL be shown together with the competence's label, name and semester and the name of its legal competence. A legal competence's description, subject matter and source SHALL be shown the same way at its row. Both SHALL be reachable on a touch screen by a tap, SHALL be readable by assistive technology as the row's description, and SHALL be dismissed by Escape and by moving on. An empty text SHALL be left out.
+A competence's description SHALL be shown on mouse-over and on keyboard focus, wherever a page shows the competence: at its card in the grid, at its name in the sheet, and on the page of a grade at its line in the sheet and at its tick box. It SHALL be shown together with the competence's label, name and semester and the name of its legal competence. A legal competence's description, subject matter and source SHALL be shown the same way at its card and at its row. Both SHALL be reachable on a touch screen by a tap, SHALL be readable by assistive technology as the description of what carries them, and SHALL be dismissed by Escape and by moving on. An empty text SHALL be left out.
 
-A curriculum without competences and without legal competences SHALL show the section with its heading, one sentence that says what the two levels are for and that an assistant can enter them from the official curriculum over MCP, and the rows that add the first legal competence and the first competence. The dialog that deletes a curriculum SHALL also list the numbers of its legal competences and of its competences among what is lost.
+A curriculum that holds nothing yet SHALL say so and lead on as `curriculum-grades` says. The dialog that deletes a curriculum SHALL also list the numbers of its legal competences and of its competences among what is lost.
+
+#### Scenario: Opening a legal competence
+
+- **WHEN** an admin chooses the card of legal competence `4.1` in the grid of `WMC`
+- **THEN** the sheet shows `4.1` with its fields and its competences `4.1.1` and `4.1.2`, the cards of `4.1`, `4.1.1` and `4.1.2` are marked in the grid, and Escape shows the sheet's overview again with the focus on the card of `4.1`
 
 #### Scenario: Reading a description
 
-- **WHEN** a teacher moves the pointer over the label `1.2` in the head of the tick columns of `WMC 4`
+- **WHEN** a teacher moves the pointer over the card of `1.2` in the grid of `WMC`
 - **THEN** the label, the name `Datenanbindung mit JPA`, its semester, the name of its legal competence and its description are shown, and they go away when the pointer leaves
 
 #### Scenario: By keyboard
 
-- **WHEN** a teacher moves the focus to the name of competence `1.2` in the list
+- **WHEN** a teacher moves the focus to the name of competence `1.2` in the sheet
 - **THEN** the same description is shown, and Escape hides it while the focus stays
 
 #### Scenario: Reading the regulation
 
-- **WHEN** a teacher moves the focus to the row of legal competence 1
+- **WHEN** a teacher moves the focus to the card of legal competence 1
 - **THEN** its sentence, its Lehrstoff and its source are shown, and Escape hides them while the focus stays
 
 #### Scenario: Adding two competences
 
-- **WHEN** a teacher of a curriculum without legal competences chooses "Add a competence", types `Backends implementieren`, presses Enter, types `Webbenutzerschnittstellen entwickeln` and presses Enter
-- **THEN** the list ends with these two in that order, each in the first semester, and the field is open again, empty
+- **WHEN** an admin of a curriculum without legal competences chooses "Add a competence" in the grid under grade 4, types `Backends implementieren`, presses Enter, types `Webbenutzerschnittstellen entwickeln` and presses Enter
+- **THEN** grade 4 holds the cards of these two in that order, each in the first semester, and the field is open again, empty
 
 #### Scenario: Adding two competences to a group
 
-- **WHEN** a teacher chooses "Add a competence" below legal competence 1, which has two competences, types `Deployment mit Docker und Kubernetes`, presses Enter, types `Testen und Analysieren` and presses Enter
-- **THEN** the group ends with these two, labelled `1.3` and `1.4`, each in the first semester, and the field is open again, empty
+- **WHEN** an admin opens legal competence 1, which has two competences, chooses "Add a competence" below them in the sheet, types `Deployment mit Docker und Kubernetes`, presses Enter, types `Testen und Analysieren` and presses Enter
+- **THEN** the group ends with these two, labelled `1.3` and `1.4`, each in the first semester, their cards stand in the grid, and the field is open again, empty
 
 #### Scenario: Moving into another group by keyboard
 
-- **WHEN** the focus is on the last competence of legal competence 1 and the teacher moves it down by keyboard
-- **THEN** it is the first competence of legal competence 2, labelled `2.1`, the move is announced with that group and place, and every tick of it is unchanged
+- **WHEN** the sheet shows legal competence 1, the focus is on its last competence and the admin moves it down by keyboard
+- **THEN** it is the first competence of legal competence 2, labelled `2.1`, the move is announced with that group and place, the sheet shows legal competence 2, and every tick of it is unchanged
 
 #### Scenario: Dragging into another group
 
-- **WHEN** a teacher drags `2.3` between `1.1` and `1.2`
-- **THEN** it is labelled `1.2`, the former `1.2` is `1.3`, and the tick columns stand in the new order
+- **WHEN** an admin drags `1.3` between `1.1` and `1.2` in the sheet
+- **THEN** it is labelled `1.2`, the former `1.2` is `1.3`, and the marks of the bricks on the page of the grade name them by their new labels
 
 #### Scenario: Removing by mistake
 
-- **WHEN** a teacher removes `1.2`, which is ticked on nine pages and one column, and chooses Undo
+- **WHEN** an admin removes `1.2`, which is ticked on nine pages and one column, and chooses Undo
 - **THEN** the notice had named the ten ticks, and the competence is back as `1.2` with all ten
 
 #### Scenario: Removing a legal competence
 
-- **WHEN** a teacher removes legal competence 2, which has three competences
-- **THEN** the notice says that three competences are now without a legal competence and that none was removed, the three stand in the last group, and Undo puts them back under legal competence 2
+- **WHEN** an admin removes legal competence 2, which has three competences
+- **THEN** the notice says that three competences are now without a legal competence and that none was removed, the sheet shows its overview, the three cards stay in the grid, and Undo puts them back under legal competence 2
 
 #### Scenario: A gap
 
 - **WHEN** legal competence 3 has no competence
-- **THEN** its row carries the sign and the words that it has no competence yet, and the folded heading counts one legal competence without a competence
+- **THEN** its card carries the sign and the words that it has no competence yet
 
 #### Scenario: A school-autonomous subject
 
-- **WHEN** a teacher opens a curriculum with six competences and no legal competence
-- **THEN** the six are listed, labelled `1` to `6`, without a group row
+- **WHEN** an admin opens a curriculum with six competences and no legal competence and chooses one of them
+- **THEN** the sheet lists the six of its grade, labelled `1` to `6`, under "Without legal competence"
 
 #### Scenario: A curriculum without competences
 
-- **WHEN** a teacher opens a curriculum that holds none of either level
-- **THEN** the section says what they are for and offers to add the first of each, and no tick column is shown anywhere on the page
+- **WHEN** an admin opens a curriculum that holds none of either level
+- **THEN** the page says that it holds nothing yet and leads on to entering the legal competences, and no brick on the page of a grade carries a mark
+
+#### Scenario: On the page of a grade
+
+- **WHEN** a teacher opens grade 4 of `WMC`
+- **THEN** the sheet lists the competences of grade 4 under their legal competences, none of them can be changed there, and a link leads to the first page
 
 ### Requirement: The ticks stand beside the bricks
 
-While a curriculum holds competences, its page SHALL show one narrow column per competence beside the items, at the same place in every block, in the competences' order, in groups by legal competence with a rule between the groups; the competences without a legal competence SHALL be the last group. A legal competence SHALL have no column of its own. The columns SHALL have one head that carries each competence's label and stays in view while the page scrolls (`planning-bricks`). Beside every page item each column SHALL hold a tick box; beside a text item and a divider the columns SHALL be empty. Beside an online test, a derived competence (`competences`) SHALL be shown as a tick that cannot be changed, told apart from a teacher's own tick by its shape and not by colour alone, with the words that it comes from the presentations and technology sheets of the test's units.
+While a curriculum holds competences, each page item and each online test on the page of a grade SHALL carry a mark that names the competences ticked on it by their labels, in the competences' order - up to four in full, beyond that the first three and how many more - and their number alone while none is ticked or a competence has no label; the mark's name for assistive technology SHALL always say how many. A text item and a divider SHALL carry none. The page SHALL NOT show a column per competence. The mark SHALL be a control: choosing it SHALL show, in the sheet at the side of the semesters, the item's name, its kind and its block, and the competences the page of the grade shows (`curriculum-grades`), each with a tick box, under the names of their legal competences, each legal competence's name beside the colour of its group; the competences without a legal competence SHALL be the last group. The item SHALL be marked as the chosen one. Choosing the mark again, the sheet's close button and Escape SHALL close them, the focus going back to the mark. For an online test, a derived competence (`competences`) SHALL be shown ticked and not changeable, with the words that it comes from the presentations and technology sheets of the test's units.
 
-A tick SHALL be saved as it changes, without a reload and without a save button, and the same page in another item SHALL follow at once. Ticking SHALL NOT pick up a brick, and the tick boxes SHALL NOT be part of what a brick is dragged by. The head of a block SHALL show, in each column, how many of the block's items carry that competence, and nothing where none does; a folded block SHALL show these counts alone. In the head of the columns, a competence that no learning content of the curriculum carries SHALL carry a red mark with an exclamation mark; learning content is every page item that is no planned graded work (`planned-assessments`). A competence that learning content carries but no graded work SHALL carry a yellow mark. A competence that lacks both SHALL carry the red mark only. The two marks SHALL differ in shape, not by colour alone, SHALL follow every tick without a reload, and SHALL have words on mouse-over and focus that name everything the competence lacks.
+A tick SHALL be saved as it changes, without a reload and without a save button, and the same page in another item SHALL follow at once, its mark with it. Ticking SHALL NOT pick up a brick, and a brick's mark SHALL NOT be part of what the brick is dragged by. Each box SHALL be named for assistive technology by its competence's label and name, and SHALL say whether it is derived.
 
-The tick boxes of the page SHALL be one stop for the Tab key. Within them the arrow keys SHALL move to the next tick box in that direction, skipping rows without boxes, Home and End SHALL move to the first and the last competence of the row, and Space SHALL tick and untick. Each box SHALL be named for assistive technology by its competence's label and name and its item's title, and SHALL say whether it is derived.
+While no item is chosen, the sheet SHALL list the competences the page of the grade shows under their legal competences. Pointing at a competence there, or moving the focus to it, SHALL mark the bricks that carry it. In that list a competence that no learning content of the curriculum carries SHALL carry a red mark with an exclamation mark; learning content is every page item that is no planned graded work (`planned-assessments`). A competence that learning content carries but no graded work SHALL carry a yellow mark. A competence that lacks both SHALL carry the red mark only. The two marks SHALL differ in shape, not by colour alone, SHALL follow every tick without a reload, and SHALL have words on mouse-over and focus that name everything the competence lacks. For these marks a test slide (`slide-tests`) SHALL count as learning content and as graded work: a competence carried by a test slide SHALL carry neither mark, and the marks SHALL follow the mark "test required" as it is set and taken away.
 
-Where the page is too narrow to show the columns beside the bricks, each page item and online test SHALL show the number of its competences instead, as a control that opens the list of the curriculum's competences with a tick box each, under the names of their legal competences. The page SHALL NOT scroll sideways. With 4, with 12 and with 24 competences in a window 1280 pixels wide the page SHALL show either the columns with every label readable in full or that control, and SHALL NOT scroll sideways.
+The page SHALL NOT scroll sideways: at a phone's width the semesters SHALL stand below each other and the sheet below them. With 4, with 12 and with 24 competences every item SHALL stay usable and every label of a mark readable.
 
 #### Scenario: Ticking a presentation
 
-- **WHEN** a teacher ticks the columns `1.1` and `1.2` beside `(01) Basics (PRES)` in the block `JPA`
-- **THEN** both are saved, the status confirms it, and the head of `JPA` counts one more in each of the two columns
+- **WHEN** a teacher chooses the mark of `(01) Basics (PRES)` in the block `JPA` and ticks `1.1` and `1.2` in the sheet
+- **THEN** both are saved, the status confirms it, and the brick's mark reads `1.1 1.2`
 
 #### Scenario: A homework and a test
 
-- **WHEN** a teacher ticks column `1.3` beside `(02) CDI (HW)` and beside `(03) Test 1 (MTST)`
-- **THEN** both carry that competence, and the words at the head of column `1.3` no longer say that graded work is missing
+- **WHEN** a teacher ticks `1.3` for `(02) CDI (HW)` and for `(03) Test 1 (MTST)`
+- **THEN** both carry that competence, and once the sheet shows the grade's competences again, the words at `1.3` no longer say that graded work is missing
 
 #### Scenario: No learning content
 
 - **WHEN** no page but the homework `(02) CDI (HW)` carries `1.3`
-- **THEN** the head of column `1.3` carries the red mark, and its words say that no page with learning content carries it
+- **THEN** `1.3` carries the red mark in the sheet's list, and its words say that no page with learning content carries it
 
 #### Scenario: Content without graded work
 
-- **WHEN** a teacher ticks `1.3` beside a presentation, and no graded work carries it
-- **THEN** the head's mark turns from red to yellow without a reload, and its words say that no graded work carries it
+- **WHEN** a teacher ticks `1.3` for a presentation, and no graded work carries it
+- **THEN** its mark in the sheet's list is the yellow one, and its words say that no graded work carries it
 
 #### Scenario: Neither content nor graded work
 
 - **WHEN** no item of the curriculum carries `1.4`
-- **THEN** the head of column `1.4` carries the red mark alone, and its words name both
-
-#### Scenario: An online test
-
-- **WHEN** the online test `ACID and BASE` derives the competences `1.1` and `1.2` from its presentation
-- **THEN** its columns `1.1` and `1.2` show derived ticks that cannot be changed, and its other columns show empty boxes that can be ticked
+- **THEN** `1.4` carries the red mark alone in the sheet's list, and its words name both
 
 #### Scenario: Groups in the head
 
 - **WHEN** `WMC 4` holds the competences `1.1` to `1.4`, `2.1` and `–.1`
-- **THEN** the head shows these six labels in that order, with a rule after `1.4` and after `2.1`, and no column for a legal competence
+- **THEN** the sheet lists these six in that order, `1.1` to `1.4` under the name of legal competence 1, `2.1` under that of legal competence 2 and `–.1` under "Without legal competence", and no legal competence has a box of its own
 
 #### Scenario: Arrow keys
 
-- **WHEN** the focus is on the box of column `1.2` beside the first page of a block whose second item is a text and whose third is a page, and the teacher presses the down arrow
-- **THEN** the focus is on the box of column `1.2` beside the third item
+- **WHEN** the boxes of a brick stand in the sheet and the teacher moves through them by keyboard
+- **THEN** Tab reaches each box in the competences' order, Space ticks and unticks, and the arrow keys stay those of the bricks: on a brick they pick it up and move it (`planning-bricks`)
 
 #### Scenario: A folded block
 
-- **WHEN** a teacher folds the block `JPA`, of whose items five carry `1.1` and two carry `1.2`
-- **THEN** its head shows 5 in column `1.1`, 2 in column `1.2` and nothing in the others
+- **WHEN** a teacher folds the block `JPA`
+- **THEN** its head tells what it holds by kind, its bricks and their marks are hidden, and the sheet's list of competences is unchanged
+
+#### Scenario: A test slide
+
+- **WHEN** `1.2` is carried by the presentation `(03) Transactions (PRES)` alone and a teacher marks it as test required
+- **THEN** `1.2` carries no mark in the sheet's list, and the yellow mark is back once the teacher takes "test required" away
+
+#### Scenario: An online test
+
+- **WHEN** the online test `ACID and BASE` derives the competences `1.1` and `1.2` from its presentation and a teacher chooses its mark
+- **THEN** the sheet shows `1.1` and `1.2` ticked and not changeable, with the words where they come from, and the other competences with boxes that can be ticked
+
+#### Scenario: Which bricks carry a competence
+
+- **WHEN** a teacher points at `1.1` in the sheet's list
+- **THEN** every brick that carries `1.1` is marked, and the marking goes when the pointer leaves
+
+#### Scenario: Closing by keyboard
+
+- **WHEN** the boxes of `(01) Basics (PRES)` stand in the sheet and the teacher presses Escape
+- **THEN** the sheet lists the grade's competences again and the focus is on the brick's mark
 
 #### Scenario: Dragging still works
 
 - **WHEN** a teacher drags the brick of `(02) Docker Compose (TECH)`, which carries `1.3`, into the block `JPA`
-- **THEN** it stands in `JPA` with its tick, and the counts of both blocks follow
+- **THEN** it stands in `JPA` with its mark `1.3`
 
 #### Scenario: A narrow window
 
-- **WHEN** the curriculum's page is shown 400 pixels wide and `(01) Basics (PRES)` carries two competences
-- **THEN** the brick shows that it carries 2, the control opens the competences under their legal competences with two of them ticked, and the page does not scroll sideways
+- **WHEN** the page of a grade is shown 400 pixels wide and `(01) Basics (PRES)` carries two competences
+- **THEN** the brick's mark names the two, choosing it shows the competences under their legal competences with two of them ticked, and the page does not scroll sideways
 
 #### Scenario: Twenty-four competences
 
 - **WHEN** a curriculum with 24 competences in 12 legal competences is shown 1280 pixels wide
-- **THEN** every item is usable with either all 24 columns and their labels or the control that opens the list, and the page does not scroll sideways
-
-### Requirement: The competence columns stand on the colour of their legal competence
-
-On a curriculum's page the columns of the competences of one legal competence SHALL stand on a light ground of one colour, from the head of the columns through the cells of every item of every block, the rows without tick boxes and the counts of a block's head, folded or not. Two neighbouring legal competences SHALL have different colours, and a legal competence SHALL keep its colour while its place among the legal competences stays. The competences without a legal competence, and every competence of a curriculum that holds no legal competence, SHALL stand on the plain page.
-
-The colour SHALL NOT be the only sign of a group: the rule between two groups and the labels SHALL stay. On the ground, in the light and in the dark mode, the labels and counts SHALL have a contrast of at least 4.5:1 and the tick boxes, the derived ticks and the marks of the head at least 3:1. Where the page shows the control with the number of competences instead of the columns, the list it opens SHALL show each legal competence's colour beside its name.
-
-#### Scenario: Three legal competences
-
-- **WHEN** `WMC 4` holds the competences `1.1` to `1.4`, `2.1`, `3.1`, `3.2` and `–.1`
-- **THEN** the columns `1.1` to `1.4` stand on one colour, `2.1` on a second, `3.1` and `3.2` on a third, and `–.1` on the plain page
-
-#### Scenario: Down the page
-
-- **WHEN** the page is scrolled to the last block of the second semester
-- **THEN** the cells below `2.1` stand on the same colour as its head, also beside a text item and a divider
-
-#### Scenario: No legal competence
-
-- **WHEN** a curriculum holds four competences and no legal competence
-- **THEN** no column has a coloured ground
-
-#### Scenario: The dark mode
-
-- **WHEN** the page is shown in the dark mode
-- **THEN** each group has a dark ground of its colour, and labels, boxes and marks keep their contrast
-
-#### Scenario: A narrow window
-
-- **WHEN** the page is shown 400 pixels wide and a teacher opens the competences of a brick
-- **THEN** each legal competence's name in the list carries its colour
-
-### Requirement: A test slide counts as graded work in the head of the competence columns
-
-For the marks in the head of the competence columns, a test slide (`slide-tests`) SHALL count as learning content and as graded work: a competence carried by a test slide SHALL carry neither the red nor the yellow mark. The marks SHALL follow the mark "test required" as it is set and taken away, without a reload.
-
-#### Scenario: The yellow mark goes
-
-- **WHEN** `1.2` is carried by the presentation `(03) Transactions (PRES)` alone and a teacher marks it as test required
-- **THEN** the yellow mark is gone from the head of column `1.2`
-
-#### Scenario: Taken away again
-
-- **WHEN** the teacher takes the mark away from that presentation
-- **THEN** the head of column `1.2` carries the yellow mark again
+- **THEN** every item is usable, the sheet lists all 24 with a box each, a brick that carries all of them names the first three and `+21` within its brick, and the page does not scroll sideways
 
 ### Requirement: The curriculum's page lists the presentations still to assess
 
-While a curriculum holds competences, its page SHALL show, below the semesters, a section that lists the presentations that carry an open competence: one that no planned graded work (`planned-assessments`) and no test slide (`slide-tests`) of the curriculum carries. Presentations that share an open competence SHALL stand in one group, and so SHALL those joined through a third; a presentation that shares none SHALL be a group of its own. Each group SHALL name its open competences by label and name, and each presentation SHALL show its block, its open competences, the number of questions of its question set, and a box "test required" that makes it a test slide. A page SHALL be listed once, however many items hold it. The groups and the presentations in them SHALL stand in the curriculum's order.
+While a curriculum holds competences, the page of a grade SHALL show, in the sheet at the side of the semesters while no brick is chosen, a section that lists the presentations that carry an open competence: one that no planned graded work (`planned-assessments`) and no test slide (`slide-tests`) of the curriculum carries. Presentations that share an open competence SHALL stand in one group, and so SHALL those joined through a third; a presentation that shares none SHALL be a group of its own. Each group SHALL name its open competences by label and name, and each presentation SHALL show its block, its open competences, the number of questions of its question set, and a box "test required" that makes it a test slide. A page SHALL be listed once, however many items hold it. The groups and the presentations in them SHALL stand in the curriculum's order.
 
 The section SHALL follow every tick and every mark without a reload: a presentation none of whose competences is open any more SHALL leave the list, and a group SHALL be drawn anew from what is left. Below the groups the section SHALL list the test slides without a question set. Its heading SHALL count the open competences, also when the section is folded; with none and no test slide without questions it SHALL say that every competence is assessed. Each presentation's name SHALL lead to its brick on the page.
 
