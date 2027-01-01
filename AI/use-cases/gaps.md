@@ -7,7 +7,7 @@ each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
 
 1. **Blocks and material belong to the school alone** (UC-T3, UC-T4, UC-O3). A teacher cannot add or replace a block for their classes, and what a teacher puts into a block is put there for everybody. "Podman instead of Docker" is impossible below the admin.
 2. **Block and KK are linked only through ticks on pages** (UC-T3). A block cannot be given a KK directly, so a KK cannot be entered at a block, and a class's own KK can hang on no block.
-3. **AV and FV are not roles** (UC-F1 to UC-F3). Their work needs `admin`.
+3. **The FV's work is refused to teachers** (UC-F3). Decided (2027-01-01): the AV is an admin, and for now every teacher may do the FV's work; both stay named as actors for later roles. Open is what "the FV's work" covers, see the questions.
 4. **One line per subject** (UC-F3, UC-T1). Answered by the backlog entry "Vorlagen".
 5. **A class's layer has no time** (UC-O2). A takeover cannot change the future and keep the past.
 6. **No comparison of what a class had with what a line expects** (UC-O3).
@@ -29,8 +29,7 @@ for blocks and material in it, and for a start date on a class.
 ## Open questions for Gerald
 
 - **Own blocks:** does `Podman` live in a template (every class of that line has it), in a class, or is it a block of the school that lines and classes take or leave? And its slides?
-- **FV and the school's standard:** is the FV's plan the school's standard (then FV is a role with the right to change one subject's standard), or a template, with the school's standard left to the AV?
-- **AV:** a role of its own below `admin` (regulation, school's standard, prerequisites, programmes), or is the AV simply an admin?
+- **What every teacher may do as FV:** the decision of 2026-12-31 gave the whole frame of a curriculum to the admin. Which of it goes back to every teacher for now: the KKs of the school and their grade and semester, the places of the blocks, also adding, renaming and removing blocks, also prerequisites? Or does the school's standard stay the admin's, and "FV" means that every teacher may make and change templates once they exist?
 - **Old and new regulation:** must both be held at once, per class by the year it started?
 - **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?
 - **Students' progress:** the students' plan hides what was held, on purpose. Does "Fortschritt" mean the class's progress (then that decision is reversed), the student's own, or both?

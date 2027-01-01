@@ -34,13 +34,17 @@ missing. `Today` was read from the specs and the code on 2027-01-01, with
 | Actor | Short | What they answer for | Role in the instance today |
 |---|---|---|---|
 | Admin | | the instance: years, classes, rights | `admin` |
-| Direktor / Abteilungsvorstand | AV | the regulation in the school: GKs, what the school teaches when, across subjects | none of their own: needs `admin` |
-| Fachvorstand (WMC, POSE, ...) | FV | one subject: its KKs per GK and the semester each is taught in | none of their own: needs `admin` |
+| Direktor / Abteilungsvorstand | AV | the regulation in the school: GKs, what the school teaches when, across subjects | `admin`: the AV is an admin |
+| Fachvorstand (WMC, POSE, ...) | FV | one subject: its KKs per GK and the semester each is taught in | none of their own: for now every `teacher` is to be able to do the FV's work |
 | Lehrkraft, experienced or new | LK | their subject in their classes: order, blocks, material, lessons, assessment | `teacher` |
 | Schülerinnen und Schüler | SUS | read the matter, what is planned and due, and where they stand | `student` |
 
-The instance knows three roles. AV and FV are not told apart from the admin:
-whoever is to do their work today holds `admin` and with it everything.
+The instance knows three roles. Decided by Gerald (2027-01-01): the AV is an
+admin, and for now every teacher may do what the FV does. The use cases keep
+naming AV and FV all the same, so that the actors stand here for the day they
+become roles. Where a use case says FV, read "any teacher" for the rights of
+today. Not built yet: the school's standard of a subject is changed by an admin
+alone (`class-curriculum`, 2026-12-31), see `gaps.md`.
 
 ## Layers
 

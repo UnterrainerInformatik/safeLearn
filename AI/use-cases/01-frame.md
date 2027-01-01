@@ -14,7 +14,7 @@
 **Missing**
 - **No second regulation beside the first.** A curriculum holds one set of GKs. A new regulation usually applies to the classes that start with it, while older classes finish under the old one. Today replacing the GKs changes them for every class at once.
 - **No step "spread the old KKs".** Moving goes KK by KK. Nothing lists the KKs that lost their GK together with the new GKs to drop them on, and nothing says when the work is done (no KK without GK, no GK without KK).
-- AV needs `admin`.
+- Rights: none missing, the AV is an admin.
 
 ## UC-F2: The school arranges the GKs, also against other subjects
 
@@ -42,6 +42,6 @@
 - A KK is added on the board: choose the subject, open a GK in the sheet (its row or its pencil), field "Neue Kernkompetenz".
 
 **Missing**
-- **FV is not a role.** The school's standard of one subject cannot be given to the person who answers for it without giving them all of `admin`.
+- **The FV's work is the admin's today.** Decided (2027-01-01): for now every teacher may do it; FV as a role of its own comes later. The code still refuses a teacher every change of the school's standard.
 - **One plan per subject.** Two lines in one subject (Gerald and Franz, and a colleague with another order) need the template layer of the backlog ("Vorlagen: eine Ebene zwischen Schule und Klasse").
 - Open: is the FV's plan the school's standard itself, or the first template above it? See `gaps.md`.
