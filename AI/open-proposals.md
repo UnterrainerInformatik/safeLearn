@@ -67,19 +67,6 @@ Betrifft voraussichtlich `class-curriculum`, `competences`, `curriculum-grades`,
 
 # Permissions
 
-## Foto-Import nur mit `student-images`, ohne `admin`
-Auftrag von Gerald (2026-12-29, übermittelt aus der htl-claude-Session): Für den Import von Schülerfotos soll nur noch `student-images` nötig sein, kein `admin`. Seite `/exam/photos`, API, MCP-Import (`begin`/`get`/`confirm`/`discard_photo_import`) und der Eintrag „Photos“ im Misc-Menü sollen für eine Lehrkraft mit `student-images` ohne `admin` funktionieren.
-
-Ist-Zustand: `requirePhotoAdmin` und `photoAdminPage` in `exam/gate.js` verlangen `student-images` + `teacher` + `admin`; `exam/routes-photos.js` schützt damit summary, match, PUT und delete sowie die Seite; MCP-Gate `photoAdmin` in `exam/mcp-tools/photos.js`. Das Ansehen (`GET /exam/photos/:username`) ist schon `student-images` + Klassen-Scope und bleibt so.
-
-Von Gerald entschieden (laut der anderen Session):
-- Ohne `admin` nur Fotos von Schülern der eigenen Klassen importieren: serverseitig über `classScope` bei match, `PUT /exam/api/photos/:username` und MCP-confirm, nicht nur in der Oberfläche. Admins mit `student-images` weiterhin für alle Klassen. Tests für eigene und fremde Klasse.
-- Löschen bleibt bei `admin`: `POST /exam/api/photos/delete` behält das bisherige Gate und antwortet ohne `admin` mit 403; die Seite zeigt die Lösch-Bedienung nur Admins; beides mit Test. Dass ein Import ein vorhandenes Foto ersetzt, ist kein Löschen in diesem Sinn.
-
-Noch mit Gerald zu klären (Vorschlag der anderen Session): Summary ohne `admin` ebenfalls nur für eigene Klassen; `teacher` bleibt Voraussetzung wie bei allen Lehrerseiten.
-
-Mitziehen: Namen der Gates (nicht mehr „Admin“), Specs `student-photos` und `mcp-photo-import`, `docs-exam-module.md`, `docs-permissions.md`, `docs-mcp.md`, `docs-development.md`, `AI/architecture.md`, `skills/import-student-photos/SKILL.md`, MCP-Beschreibungen, `test/exam-photos.test.js` (der Fall „A teacher who is no admin“ erwartet derzeit eine Ablehnung) und die MCP-Tests.
-
 # Gradebook
 
 
