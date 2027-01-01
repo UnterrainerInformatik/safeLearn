@@ -1,0 +1,5 @@
+{"WEBAPP": {"full": "Web- und App-Entwicklung (schulautonome Vertiefung)", "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023", "mods": {
+"0": {"n": ["Webanwendungen gegen einfache Angriffsvektoren absichern", "Serverumgebungen für Webauftritte einrichten und betreiben", "Webservices mit Datenbankschnittstelle", "Frontends für Webservices mit aktuellen Frameworks"]},
+"1": {"n": ["Erweiterungen in Enterprise-CMS einbinden und konfigurieren", "Größere Webauftritte mit Enterprise-CMS", "Benutzerergonomie und Benutzererfahrung", "Anwendungen unter Berücksichtigung der IT-Sicherheit"]},
+"2": {"n": ["Erweiterungen für Enterprise-CMS und Backend-Systeme weiterentwickeln", "Komponenten in Webanwendungen integrieren", "Sichere Webanwendungen mit aktuellen Frameworks", "Anwendungen für Desktop und mobile Endgeräte", "Services von Drittanbietern über standardisierte Schnittstellen"]},
+"3": {"n": ["Komplexe Webanwendungen mit aktuellen Frameworks", "Verfügbarkeit, Sicherheit und Zuverlässigkeit von Webanwendungen", "Komplexe Anwendungen für Desktop und mobile Endgeräte", "Anwendungen paketieren und in Produktivumgebungen installieren"]}}}}
