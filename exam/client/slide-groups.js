@@ -4,7 +4,14 @@
  * mark without asking the server: which competences are still open, what a
  * test of a presentation would assess, and the presentations still to assess,
  * grouped by the open competences they share. No DOM, no texts.
+ *
+ * All of it follows the line the page shows (`block-page-offers`): a page or
+ * an online test that line does not use - an offer it does not take, a page
+ * of the standard it leaves out - carries nothing there, and is not listed.
  */
+
+/** Whether the line shown uses an item: the server says `used` on pages and online tests, and an item that does not say counts. */
+export const isUsed = (item) => item.used !== false;
 
 /** The ids an item carries: its own and, for an online test, those of its presentations. */
 const carried = (item) => [...(item.competences ?? []), ...(item.derivedCompetences ?? [])];
@@ -12,15 +19,15 @@ const carried = (item) => [...(item.competences ?? []), ...(item.derivedCompeten
 /** Whether an item is graded work for a competence: planned graded work, an online test, or a test slide. */
 export const assesses = (item) => Boolean(item.graded) || item.testRequired === true;
 
-/** The ids of `competences` no graded work and no test slide among `items` carries, as a set. */
+/** The ids of `competences` no graded work and no test slide among the `items` the line shown uses carries, as a set. */
 export function openCompetenceIds(competences, items) {
-  const assessed = new Set(items.filter(assesses).flatMap(carried));
+  const assessed = new Set(items.filter((item) => isUsed(item) && assesses(item)).flatMap(carried));
   return new Set(competences.map((competence) => competence.id).filter((id) => !assessed.has(id)));
 }
 
-/** The ids a test of the presentation `item` would assess that nothing assesses yet, in the item's order; none for a test slide and any other item. */
+/** The ids a test of the presentation `item` would assess that nothing assesses yet, in the item's order; none for a test slide, any other item and a presentation the line shown does not use. */
 export function testHintOf(item, open) {
-  return item.testRequired === false ? (item.competences ?? []).filter((id) => open.has(id)) : [];
+  return item.testRequired === false && isUsed(item) ? (item.competences ?? []).filter((id) => open.has(id)) : [];
 }
 
 /**
@@ -29,12 +36,12 @@ export function testHintOf(item, open) {
  *
  * - `open`: the ids of the open competences, in the curriculum's order;
  * - `groups`: `[{ competences: [id], slides: [{ item, block, open: [id] }] }]`,
- *   the presentations that are no test slide and carry an open competence,
- *   each page once at its first item, those that share an open competence in
+ *   the presentations the line shown uses that are no test slide and carry
+ *   an open competence, each page once at its first item that is used, those that share an open competence in
  *   one group and so those joined through a third; groups and slides in the
  *   curriculum's order, a group's competences in the competences' order;
- * - `questionless`: `[{ item, block }]`, the test slides without a question
- *   set, each page once;
+ * - `questionless`: `[{ item, block }]`, the test slides the line shown uses
+ *   that have no question set, each page once;
  * - `loose`: the ids of the open competences no presentation carries.
  */
 export function stillToAssess(competences, blocks) {
@@ -47,7 +54,8 @@ export function stillToAssess(competences, blocks) {
   const questionless = [];
   for (const block of blocks) {
     for (const item of block.items) {
-      if (item.kind !== "page" || item.testRequired === undefined || seen.has(item.path)) continue;
+      // A page the line does not use here asks for no test; where it stands again and is used, it is listed there.
+      if (item.kind !== "page" || item.testRequired === undefined || !isUsed(item) || seen.has(item.path)) continue;
       seen.add(item.path);
       if (item.testRequired) {
         if (item.questions === 0) questionless.push({ item, block });

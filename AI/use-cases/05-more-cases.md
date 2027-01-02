@@ -36,7 +36,7 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 - A class moves a block into another grade on its board; the departure holds in its later years.
 
 **Missing**
-- **Leaving out.** Nothing marks a deepening, and a course cannot leave part of a block out without it being told as not planned. "Done earlier" exists; "not done, on purpose" does not.
+- **Leaving out, for one course.** A deepening can be an offer in its block, or a line leaves its pages out (`block-page-offers`): then it is not told as not planned for any class on that line. What is still missing is the **course's own mark** "not done, on purpose" beside "done earlier": leaving a page out for the slower class alone is a change of that class's own and cuts it loose from the line, which this use case does not want.
 - The two classes side by side: where each stands in the same line.
 - A block moved into the next year lands on whoever teaches the class then (UC-O1): it should be told as carried over.
 

@@ -11263,6 +11263,32 @@ button.sl-exam-quiet-text:focus-visible {
   color: var(--sl-exam-brick-quiet);
 }
 
+/* Not used by the course's line (block-page-offers D7): an offer the line
+   does not take, or a page it leaves out. It stays a brick to drag at its
+   place in the block, set apart by a dashed edge and quiet ink, and says
+   which it is in words - the tag of the class's board. Its words go below
+   the name where the panel is too narrow for both. */
+.sl-exam-plan .sl-exam-plan-panel-item.is-unused > .sl-exam-plan-panel-add {
+  flex-wrap: wrap;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.sl-exam-plan-panel-item.is-unused .sl-exam-plan-panel-label {
+  flex: 1 1 7em;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-plan-unused-words {
+  margin-inline-start: auto;
+  padding: 0 var(--sl-exam-space-1);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
 .sl-exam-plan-earlier-head {
   display: inline-flex;
   flex-wrap: wrap;
@@ -13682,6 +13708,68 @@ a.sl-exam-grade-link:hover {
 .sl-exam-grade-columns .sl-exam-item:is(.is-chosen, .is-highlighted) {
   outline: 2px solid var(--sl-exam-accent);
   outline-offset: 1px;
+}
+
+/* What a page or an online test is in its block and whether the line shown uses it (`block-page-offers`): the tag
+   "Angebot" and the words on the line, where the brick's ticks stand, with the way back for what is not used. */
+.sl-exam-page-use {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sl-exam-space-2);
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--sl-exam-text-small);
+}
+
+/* In a column it takes a line of its own below the name: the brick's tools lie over the end of the first line while
+   the brick is pointed at, and the way back must not stand under them. */
+.sl-exam-grade-columns .sl-exam-item-body > .sl-exam-page-use {
+  display: flex;
+  flex: 1 1 100%;
+}
+
+.sl-exam-page-offer {
+  padding: 0 var(--sl-exam-space-2);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: 999px;
+  color: var(--sl-exam-text);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.sl-exam-page-use-words {
+  color: var(--sl-exam-text-quiet);
+  font-style: italic;
+}
+
+#markdown-content .sl-exam-grade-columns .sl-exam-page-use-action {
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: inherit;
+}
+
+/* A brick the line shown does not use is set apart: a broken edge and its name in the quiet colour. The words beside
+   it say which it is, so the edge is never the only sign. */
+.sl-exam-curriculum .sl-exam-grade-columns .sl-exam-brick.is-unused.is-movable {
+  border-style: dashed;
+  background: none;
+}
+
+#markdown-content .sl-exam.sl-exam-curriculum .sl-exam-brick.is-unused :is(a, .sl-exam-page-name, .sl-exam-item-text) {
+  color: var(--sl-exam-text-quiet);
+  font-weight: 400;
+}
+
+/* The offers not taken and the pages left out, beside what the head counts. */
+.sl-exam-block-count:is(.is-not-taken, .is-left) {
+  font-style: italic;
+}
+
+.sl-exam-page-use-cut {
+  max-width: 34em;
+  margin: 0;
 }
 
 /* The sheet: the grade at a glance, or the chosen brick's boxes. */

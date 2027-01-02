@@ -120,7 +120,7 @@ describe("migration 057", () => {
       const taught = createCourse(old, createClass(old, year.id, { name: "3ahif" }).id, { subject: "WMC" });
       old.prepare("INSERT INTO plan_entry (course_id, date, period, position, text) VALUES (?, '2025-12-15', 1, 0, 'Exam')").run(taught.id);
       old.prepare("UPDATE school_year SET closed_at = '2026-07-10T10:00:00Z' WHERE id = ?").run(year.id);
-      const rows = () => ["curriculum_item", "forecast_entry", "plan_entry"].map((table) => old.prepare(`SELECT * FROM ${table}`).all().map(({ added_at, written_at, written_by, written_via, ...row }) => [row, added_at ?? null, written_at ?? null, written_by ?? null, written_via ?? null]));
+      const rows = () => ["curriculum_item", "forecast_entry", "plan_entry"].map((table) => old.prepare(`SELECT * FROM ${table}`).all().map(({ added_at, written_at, written_by, written_via, offered, ...row }) => [row, added_at ?? null, written_at ?? null, written_by ?? null, written_via ?? null]));
       const before = rows();
       assert.deepEqual(migrate(old, dbPath, readMigrations()), { from: 56, to: readMigrations().length });
       assert.deepEqual(rows(), before);
@@ -242,6 +242,9 @@ describe("every writer", () => {
     "put /api/curriculum-blocks/:id/offered": "into the school's standard or out of it, no brick's content changes",
     "put /api/programmes/:id/lines/:line/blocks/:block/use": "a line takes or leaves a block, which keeps its own author and time; no brick's content changes",
     "put /api/classes/:id/curriculum/blocks/:block/use": "a class takes or leaves a block, which keeps its own author and time; no brick's content changes",
+    "put /api/curriculum-blocks/:id/use": "a line takes or leaves pages of a block, each choice with its own author and time; no brick's content changes",
+    "put /api/programmes/:id/lines/:line/blocks/:block/pages": "a line takes or leaves pages of a block, each choice with its own author and time; no brick's content changes",
+    "put /api/classes/:id/curriculum/blocks/:block/pages": "a class takes or leaves pages of a block, each choice with its own author and time; no brick's content changes",
     "put /api/curriculum-items/:id/move": "moved",
     "put /api/curricula/:id/test-slide": "a mark of the page beside its kind, no brick's content changes",
     "post /api/courses/:id/plan/entries/:entry/slide-test": "creates a test, no entry is written",

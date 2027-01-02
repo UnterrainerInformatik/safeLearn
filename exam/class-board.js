@@ -25,7 +25,7 @@
  */
 
 import { classesOfCohort, cohortOf, ConflictError, currentYear, dateParam, getCourse, getYear, gradeOfClass, inTransaction, listYears, NotFoundError, programmeOfClass, seesClass, viennaToday } from "./classes.js";
-import { boardGrades, columnOf, dayBefore, needsOf, needStates, placesOf, teachesIn } from "./class-curriculum.js";
+import { boardGrades, columnOf, dayBefore, itemUseOf, needsOf, needStates, placesOf, teachesIn } from "./class-curriculum.js";
 import { moveBlock } from "./curriculum.js";
 import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, missingOf } from "./competences.js";
 import { assessedUntil } from "./gradebook.js";
@@ -122,21 +122,16 @@ export function heldUntil(db, courses, date) {
   return { paths, setups };
 }
 
-/** The pages and online tests of each block of a curriculum, each once per block: a map from the block's id to `[{ path, setupId }]`. */
-export function heldItemsOf(db, curriculumId) {
-  const blocks = new Map();
-  const rows = db
-    .prepare(
-      `SELECT i.block_id, i.path, i.setup_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
-       WHERE b.curriculum_id = ? AND (i.kind = 'page' OR (i.path IS NULL AND i.setup_id IS NOT NULL)) ORDER BY i.position, i.id`
-    )
-    .all(curriculumId);
-  for (const row of rows) {
-    const list = blocks.get(row.block_id) ?? [];
-    if (!list.some((each) => each.path === row.path && each.setupId === row.setup_id)) list.push({ path: row.path, setupId: row.setup_id });
-    blocks.set(row.block_id, list);
-  }
-  return blocks;
+/**
+ * The pages and online tests of each block of a curriculum that line
+ * `lineId` uses, or with null the school's standard (`block-page-offers`,
+ * design 5, `itemUseOf`), each once per block: a map from the block's id to
+ * `[{ path, setupId }]`. What a block is held by: a page the line does not
+ * use counts on neither side. With `every` it is all of them, whatever the
+ * line uses: whether a class has begun a block at all.
+ */
+export function heldItemsOf(db, curriculumId, lineId = null, { every = false } = {}) {
+  return new Map([...itemUseOf(db, curriculumId, lineId)].map(([blockId, list]) => [blockId, list.filter((item) => every || item.used).map(({ path, setupId }) => ({ path, setupId }))]));
 }
 
 /** A filling's state: `all`, or `open` once the block's semester is over for the class, else `some` or `none`. */
@@ -180,7 +175,8 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
   if (key) {
     const courses = coursesOfCohort(db, key.cohort, id);
     held = heldUntil(db, courses, key.date);
-    items = heldItemsOf(db, id);
+    // What the line shown uses: in a semester an earlier line shows, this is called with that line (`block-page-offers`, design 5).
+    items = heldItemsOf(db, id, lineId);
     assessed = new Set();
     // Read by the line shown: a stretch that ended is told by its own links, whatever line its courses read today (line-takeover design 7).
     for (const course of courses) for (const competenceId of assessedUntil(db, lineId === null || lineId === undefined ? course : { ...course, lineId }, key.date, competences)) assessed.add(competenceId);
@@ -351,7 +347,8 @@ function stitched(db, subject, base, history, key, today, familyOf, people) {
   // The semester a change falls in: what the earlier line had there and the class had begun before the day.
   const changes = [];
   const courses = coursesOfCohort(db, key.cohort, subject.curriculumId);
-  const items = heldItemsOf(db, subject.curriculumId);
+  // Begun at all, by any page of the block: also by an offer the earlier line did not take.
+  const items = heldItemsOf(db, subject.curriculumId, null, { every: true });
   for (let index = 1; index < history.length; index += 1) {
     const [before, after] = [history[index - 1], history[index]];
     const place = placeOfDate(key.years, after.from);

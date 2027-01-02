@@ -16,6 +16,7 @@
 
 import { z } from "zod";
 
+import { pageTitle } from "../class-curriculum.js";
 import { ForbiddenError, getCourse, inTransaction } from "../classes.js";
 import { competencesOf, legalCompetencesOf, setBlockCompetences, setCompetences, setLegalCompetences, setTicks } from "../competences.js";
 import { addBlock, blockOf, curriculumOfBlock, deleteCurriculum, getCurriculum, listCurricula, moveBlock, removeBlock, renameBlock, requireBlockChange, setBlockOffered, setCurriculum, setPlanned } from "../curriculum.js";
@@ -50,6 +51,10 @@ const curriculumItem = z
     categoryIds: unitsArg,
     setup: z.object(plannedSettings).optional().describe("For a page of graded work (kind HW, STST, MTST or PROJ) or an online test: its settings. What is not sent stays as it is."),
     testRequired: z.boolean().optional().describe("For a presentation (kind PRES): whether it requires a test, for every place the page stands in the curriculum. Left out: stays as it is. true on a page of another kind is refused."),
+    offered: z
+      .boolean()
+      .optional()
+      .describe("For a page or an online test: true for an offer (German Angebot) in its block, which counts for a course only once its class's line takes it; false for a part of the standard. Left out: a page or online test the block holds already stays what it is, a new one is part of the standard. Every teacher may send it; true on a text or a divider is refused."),
   })
   .describe("A page of the corpus with an optional note, a line of text, a divider, or an online test ({ kind: onlinetest, title, categoryIds }).");
 
@@ -280,6 +285,8 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`used` says whether the line shown teaches the block - a block of the standard it does not leave out, an offered block it takes -, `left` that it leaves a block of the standard out, `taken` that it takes an offered one, and `place` (`grade`, `semester`) where the line teaches a block it places elsewhere. " +
         "`missing` lists the competences of the line shown that no block it uses covers: `id`, `label`, `name` and `blocks`, the blocks that cover it there and are not used, each with `id`, `title` and `reason` (`left`: left out, `notTaken`: offered and not taken). It is a statement and refuses nothing. " +
         "An offered block is every teacher's (create_block, update_block, delete_block); the school's standard is the admin's. A line or a class takes and leaves blocks with set_line_block and set_class_block (`use`). " +
+        "Within a block, a page and an online test are part of the standard or an offer (`block-page-offers`): each carries `offered` (true: an offer, which every teacher may add and which counts for a course only once its class's line takes it) and `used`, whether the line shown counts it - a page of the standard it does not leave out, an offer it takes -, and when it is not used `reason` (`left`: left out, `notTaken`: an offer not taken). " +
+        "Without a line `used` says what the school's standard uses: what is part of the standard, and no offer. A page that is not used counts for nothing in the courses of that layer: not as not planned yet, not in what a block is held by, for no graded work and no test of a test slide; what the block covers is unchanged. Add an offer with set_curriculum (`offered: true` on the item); a line or a class takes and leaves pages with set_line_pages and set_class_pages. " +
         "With `grade` the answer holds what the page of that grade shows: the blocks and lesson plans of that grade alone, the competences taught in it and every other one a block of that grade covers. Where there are any, a page and an online test carry `competences`, the ids ticked on it in the line, and an online test also " +
         "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_legal_competences, set_competences, set_block_competences and set_competence_ticks. " +
         "A presentation (kind PRES) also carries `testRequired`, whether the teacher marked it as a test slide, `questions`, the number of usable questions " +
@@ -311,6 +318,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "Graded work (a page of kind HW, STST, MTST or PROJ) and online tests keep the settings you do not send, an online test by its title. " +
         "The curriculum's lines, their competences, what blocks cover and their ticks stay as they are; a block that goes takes what it covered with it. To change the name or the full name alone, call rename_curriculum. " +
         "A presentation (kind PRES) takes `testRequired`, whether it requires a test; one that does not say keeps what is stored, so test slides stay test slides, and true on a page of another kind is refused. " +
+        "A page and an online test take `offered`: true adds it to its block as an offer (German Angebot), beside what the school expects - an offer counts for a course only once its class's line takes it (set_line_pages, set_class_pages), so nobody is told it as not planned yet. Every teacher may add one and may send `offered`, also one who is not an admin. " +
+        "Send `offered` on every page and online test as get_curriculum reads it: left out, a page or online test its block holds already stays what it is, and a new one - also one you move into another block - is part of the standard. `offered: false` makes an offer part of the standard for every line, `offered: true` on a page of the standard stops every line counting it. " +
+        "What a line takes and leaves out stays for a page its block still holds; for a page the block holds no more it stays stored and counts for nothing. " +
         "Show the teacher what you will write before you call it.",
       inputSchema: {
         curriculumId: id("curriculum").optional().describe("The curriculum to replace; leave it out to create one."),
@@ -693,6 +703,8 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`moved` lists the blocks of this grade the class teaches somewhere else, with the same fields; one moved to another grade is not this course's any more. " +
         "A class is taught a block where the line it follows places it, or where the class itself does (get_class_curriculum, set_class_block), for all its school years; `classBoard` names that board (`classId`, `href`), or is null for a class without a study programme. " +
         "A lesson plan's entry whose page or online test stands only in a block the class teaches in another grade carries `otherBlock` (`id`, `grade`, `title`): it is shown as any entry and creates no graded work. " +
+        "`unusedItems` lists the pages and online tests of the course's blocks that the line its class follows does not use (`block-page-offers`): `blockId`, `block` (its title), `path` or `setupId`, `name`, `offered`, `used: false` and `reason` - `notTaken` for an offer the line does not take, `left` for a page of the standard it leaves out. " +
+        "Such an item is not planned matter of the course: it is not among what is not planned yet, creates no graded work and asks for no test, so do not tell it as missing and do not plan it unless the teacher asks - it can still be written into a lesson as any page. Every other page and online test of the course's blocks (get_curriculum with `classId`) is used. A line or a class takes and leaves pages with set_line_pages and set_class_pages. " +
         "`doneEarlier` lists what the course did before this school year (set_done_earlier): `pages`, their paths, and `onlineTests` (`setupId`, `title`). " +
         "The lesson plan that shows through leaves these out and passes over a lesson that holds nothing else but texts; do not plan them again unless the teacher asks.",
       inputSchema: {
@@ -704,7 +716,10 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       handler: async ({ courseId, from = null, to = null }, req) => {
         const course = await courseOf(req, courseId);
         const read = planOf(db, course, periods, { from, to, people: directory().people });
-        const plan = withLessonPlanNames(withRunningProjects(withCandidates(withPlannedUnits(db, read), homeworkWithoutHandout(db, course))));
+        const told = withLessonPlanNames(withRunningProjects(withCandidates(withPlannedUnits(db, read), homeworkWithoutHandout(db, course))));
+        // What the course's line does not use of its blocks (`block-page-offers`), named and said in the words of get_curriculum: `used: false` with the reason.
+        const titleOf = db.prepare("SELECT title FROM curriculum_block WHERE id = ?");
+        const plan = { ...told, unusedItems: (told.unusedItems ?? []).map(({ blockId, path, setupId, offered, reason }) => ({ blockId, block: titleOf.get(blockId)?.title ?? null, path, setupId, name: pageTitle(db, { path, setupId }), offered, used: false, reason })) };
         return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson logs." };
       },
     }),

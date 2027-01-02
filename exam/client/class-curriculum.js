@@ -1557,7 +1557,7 @@ class ClassCurriculumView extends ExamElement {
    * may change the subject there, the choice of a line with the proposed
    * first, and the way back with its confirmation.
    */
-  /** What a class loses by a change, as lists: its own competences with their ticks, its places, and the blocks it takes or leaves otherwise. */
+  /** What a class loses by a change, as lists: its own competences with their ticks, its places, the blocks it takes or leaves otherwise, and the pages and online tests it takes or leaves otherwise (`block-page-offers`). */
   lossParts(loses) {
     const { competences, places } = loses;
     const blocks = loses.blocks ?? [];
@@ -1565,11 +1565,17 @@ class ClassCurriculumView extends ExamElement {
       if (offered) return own ? t("exam.board.backBlockTaken", { title }) : t("exam.board.backBlockNotTaken", { title });
       return own ? t("exam.board.backBlockTaught", { title }) : t("exam.board.backBlockLeft", { title });
     };
+    const pages = loses.pages ?? [];
+    const pageLoss = ({ offered, own, title, name }) => {
+      if (offered) return own ? t("exam.pageOffers.backTaken", { page: name, title }) : t("exam.pageOffers.backNotTaken", { page: name, title });
+      return own ? t("exam.pageOffers.backUsed", { page: name, title }) : t("exam.pageOffers.backLeft", { page: name, title });
+    };
     return [
-      competences.length === 0 && places.length === 0 && blocks.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
+      competences.length === 0 && places.length === 0 && blocks.length === 0 && pages.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
       competences.length > 0 ? h("ul", { class: "sl-exam-board-list" }, competences.map((each) => h("li", {}, t("exam.board.backCompetence", { name: each.name }), each.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: each.ticks })}` : null))) : null,
       places.length > 0 ? h("ul", { class: "sl-exam-board-list" }, places.map((each) => h("li", {}, t("exam.board.backPlace", { title: each.title, own: place(each.own), line: place(each.line) })))) : null,
       blocks.length > 0 ? h("ul", { class: "sl-exam-board-list" }, blocks.map((each) => h("li", {}, blockLoss(each)))) : null,
+      pages.length > 0 ? h("ul", { class: "sl-exam-board-list", "data-loss": "pages" }, pages.map((each) => h("li", {}, pageLoss(each)))) : null,
     ];
   }
 

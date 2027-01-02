@@ -1018,6 +1018,118 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     }
   });
 
+  test("offers among the pages of a block: an offer nobody took counts nowhere - on the board, in the lesson log's panel, which words it and leads to the page of the grade; there the line's owner takes and leaves with Undo, the class's teacher after the step that cuts the class loose, and a colleague's line is read (block-page-offers)", async () => {
+    const page = teacher.page;
+    const { wmc, klass, mine, colleague, standard } = made;
+    const block = wmc.blocks.Architecture;
+    const offer = `${folder}/(03) Panache (TECH).md`;
+    const second = `${folder}/(04) Graded (PRES).md`;
+    const inDatabase = (work) => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        return work(db);
+      } finally {
+        db.close();
+      }
+    };
+    const itemsBefore = inDatabase((db) => db.prepare("SELECT id FROM curriculum_item WHERE block_id = ?").all(block).map((row) => row.id));
+    // Architecture holds the page the class held; a second page of the standard and a colleague's offer are added.
+    const ids = inDatabase((db) => {
+      addItems(db, block, { items: [{ kind: "page", path: second }] });
+      const after = addItems(db, block, { items: [{ kind: "page", path: offer }], offered: true });
+      const items = after.blocks.find((each) => each.id === block).items;
+      return { second: items.find((item) => item.path === second).id, offer: items.find((item) => item.path === offer).id };
+    });
+    const held = async () => (await api(teacher, `/classes/${klass.id}/curriculum`)).json.subjects.find((subject) => subject.curriculumId === wmc.id).blocks.find((each) => each.id === block).held;
+    const unused = async () => (await api(teacher, `/courses/${klass.courseId}/plan`)).json.unusedItems.map((item) => [item.path, item.reason]);
+    const item = (id) => `.sl-exam-item[data-item="${id}"]`;
+    const use = (id) => page.$eval(item(id), (li) => [li.classList.contains("is-offer"), li.classList.contains("is-unused"), li.querySelector(".sl-exam-page-use")?.dataset.use ?? null, li.querySelector(".sl-exam-page-use-words")?.innerText.trim() ?? null]);
+    const notice = () => page.$$eval(".sl-exam-undo-notice .sl-exam-undo-text", (texts) => texts.map((text) => text.innerText.trim()).join(" | "));
+    const counts = () => page.$eval(`[data-block="${block}"]`, (element) => [...element.querySelectorAll(".sl-exam-block-count.is-not-taken, .sl-exam-block-count.is-left")].map((count) => count.innerText.trim()));
+    try {
+      // The board: the offer is no part of what the class is to hold.
+      assert.deepEqual(await held(), { done: 1, total: 2, state: "some" });
+      assert.deepEqual(await unused(), [[offer, "notTaken"]]);
+
+      // The lesson log's panel: in its block, set apart and worded, not counted, and the way to the page of the grade.
+      const panelBlock = `.sl-exam-plan-panel-block[data-block="${block}"]`;
+      await openPage(page, `/exam/courses/${klass.courseId}/plan`, `${panelBlock} .sl-exam-plan-panel-item.is-unused`);
+      assert.deepEqual(await page.$$eval(`${panelBlock} .sl-exam-plan-panel-item`, (list) => list.map((each) => [each.dataset.unused ?? null, each.querySelector(".sl-exam-plan-unused-words")?.innerText.trim() ?? null])), [[null, null], [null, null], ["notTaken", "Offer, not taken"]]);
+      assert.match(await page.$eval(`${panelBlock} .sl-exam-plan-panel-item.is-unused .sl-exam-plan-panel-add`, (button) => button.getAttribute("aria-label")), /Offer, not taken/);
+      // The block's number counts what the line uses and no lesson holds: the offer is not among it.
+      const open = await page.$$eval(`${panelBlock} .sl-exam-plan-panel-item`, (list) => list.filter((each) => !each.classList.contains("is-ticked")).map((each) => each.classList.contains("is-unused")));
+      assert.equal(open.at(-1), true, "the offer stands in no lesson");
+      assert.equal(Number.parseInt(await page.$eval(`${panelBlock} .sl-exam-plan-unplanned-in`, (element) => element.innerText), 10), open.filter((unusedItem) => !unusedItem).length);
+      assert.match(await page.$eval(".sl-exam-plan-unused-hint", (hint) => hint.innerText), /do not count as open/);
+      assert.match(await page.$eval(".sl-exam-plan-unused-hint .sl-exam-plan-grade-link", (link) => link.getAttribute("href")), new RegExp(`^/exam/curricula/${wmc.id}/grades/5\\b`));
+      await shot(page, "page-offers-panel");
+
+      // The page of the grade for the line's owner: the offer is named, taken in place and given back by Undo; a page left out in the menu.
+      await openPage(page, `/exam/curricula/${wmc.id}/grades/5?line=${mine}`, item(ids.offer));
+      assert.deepEqual(await use(ids.offer), [true, true, "notTaken", "Mine does not take it"]);
+      assert.deepEqual(await counts(), ["1 offer not taken"]);
+      const take = `${item(ids.offer)} .sl-exam-page-use-action[data-use-action="take"]`;
+      assert.match(await page.$eval(take, (button) => `${button.innerText.trim()} / ${button.getAttribute("aria-label")}`), /^Take \/ Take .*Panache/);
+      await shot(page, "page-offers-grade");
+      await click(page, take);
+      assert.deepEqual(await eventually(() => use(ids.offer), (told) => told[2] === "used"), [true, false, "used", "Mine takes it"]);
+      assert.match(await eventually(notice, (text) => /takes/.test(text)), /Mine takes .*Panache/);
+      assert.deepEqual(await counts(), []);
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus ?? null), `item-brick-${ids.offer}`);
+      await undoAndWait(page, ".sl-exam-undo-notice .sl-exam-undo");
+      assert.deepEqual(await eventually(() => use(ids.offer), (told) => told[2] === "notTaken"), [true, true, "notTaken", "Mine does not take it"]);
+      await openPage(page, `/exam/curricula/${wmc.id}/grades/5?line=${mine}`, item(ids.second));
+      await click(page, `${item(ids.second)} .sl-exam-item-menu`);
+      await click(page, '.sl-exam-menu-item[data-item="leave-out"]');
+      assert.deepEqual(await eventually(() => use(ids.second), (told) => told[2] === "left"), [false, true, "left", "Mine leaves it out"]);
+      assert.match(await eventually(notice, (text) => /leaves/.test(text)), /Mine leaves .*Graded.* out/);
+      assert.deepEqual(await counts(), ["1 offer not taken", "1 left out"]);
+      // The class follows Standard, not Mine: nothing of it reached the class.
+      assert.deepEqual([await held(), await unused()], [{ done: 1, total: 2, state: "some" }, [[offer, "notTaken"]]]);
+      await click(page, `${item(ids.second)} .sl-exam-page-use-action[data-use-action="use-again"]`);
+      assert.deepEqual(await eventually(() => use(ids.second), (told) => told[2] === null), [false, false, null, null]);
+
+      // A colleague's line: each page says whether the line uses it, and nothing takes or leaves.
+      await openPage(page, `/exam/curricula/${wmc.id}/grades/5?line=${colleague}`, item(ids.offer));
+      assert.deepEqual(await use(ids.offer), [true, true, "notTaken", "Colleague does not take it"]);
+      assert.equal(await page.$$eval(".sl-exam-page-use-action", (buttons) => buttons.length), 0);
+      await click(page, `${item(ids.offer)} .sl-exam-item-menu`);
+      await page.waitForSelector('.sl-exam-menu-item[data-item="into-standard"]', { timeout: 10000 });
+      assert.deepEqual(await page.$$eval(".sl-exam-menu-item[data-item]", (entries) => entries.map((entry) => entry.dataset.item).filter((name) => ["take", "give-back", "leave-out", "use-again"].includes(name))), []);
+      await page.keyboard.press("Escape");
+
+      // Opened for the course: the class follows Standard, which is not the teacher's. Taking says first that the class is planned for itself.
+      await openPage(page, `/exam/curricula/${wmc.id}/grades/5?course=${klass.courseId}`, item(ids.offer));
+      assert.deepEqual(await use(ids.offer), [true, true, "notTaken", "Standard does not take it"]);
+      await click(page, take);
+      await page.waitForSelector("dialog.sl-exam-page-use-dialog[open] .sl-exam-page-use-cut", { timeout: 10000 });
+      assert.match(await page.$eval(".sl-exam-page-use-cut", (text) => text.innerText), /gives 5XHBT its own planning/i);
+      await click(page, ".sl-exam-page-use-dialog .sl-exam-dialog-cancel");
+      assert.deepEqual(await unused(), [[offer, "notTaken"]], "nothing changes before the teacher agrees");
+      assert.equal(inDatabase((db) => db.prepare("SELECT COUNT(*) AS n FROM class_line").get().n), 0);
+      await click(page, take);
+      await click(page, ".sl-exam-page-use-dialog .sl-exam-page-use-confirm");
+      assert.match(await eventually(notice, (text) => /plans this subject for itself/.test(text), { timeout: 15000 }), /5XHBT now plans this subject for itself: a copy of the line Standard[^]*takes .*Panache/i);
+      assert.deepEqual(await eventually(() => use(ids.offer).catch(() => []), (told) => told[2] === "used", { timeout: 15000 }), [true, false, "used", "5XHBT takes it"]);
+      assert.match(page.url(), /[?&]line=\d+/);
+      // The offer counts for the class now: on the board and in its lesson log.
+      assert.deepEqual([await held(), await unused()], [{ done: 1, total: 3, state: "some" }, []]);
+      await shot(page, "page-offers-class");
+      await undoAndWait(page, ".sl-exam-undo-notice .sl-exam-undo");
+      assert.deepEqual(await eventually(unused, (list) => list.length === 1), [[offer, "notTaken"]]);
+      assert.equal(inDatabase((db) => db.prepare("SELECT COUNT(*) AS n FROM class_line").get().n), 0, "the class follows Standard again");
+
+      // The school's standard is not the teacher's line either; the default line is shown without a course, and only words stand there.
+      await openPage(page, `/exam/curricula/${wmc.id}/grades/5?line=${standard}`, item(ids.offer));
+      assert.equal(await page.$$eval(".sl-exam-page-use-action", (buttons) => buttons.length), 0);
+    } finally {
+      inDatabase((db) => {
+        db.prepare(`DELETE FROM line_item_use WHERE block_id = ?`).run(block);
+        db.prepare(`DELETE FROM curriculum_item WHERE block_id = ? AND id NOT IN (${itemsBefore.join(",") || 0})`).run(block);
+      });
+    }
+  });
+
   test("both themes and a phone: readable bricks and tiles, the sheet below the board, nothing wider than the screen; the links that lead here", async () => {
     const page = teacher.page;
     const { wmc, klass } = made;

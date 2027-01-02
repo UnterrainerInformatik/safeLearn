@@ -169,6 +169,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `get_class_curriculum` | no | `GET /exam/api/programmes/:id/board`, `GET /exam/api/programmes/:id/lines/:line/board`, `GET /exam/api/classes/:id/curriculum?date=` - the board of a programme (`programmeId`: the school's standard), of a line (`lineId`) or of a class (`classId`): every block with where it stands and where the school has it (`label` as `5 WS`), per subject its lines and, for a class, `follows` (the line, or `own` with `since` and `copiedFrom` for a class planned for itself) and the `proposed` lines, the needs and which stand before what they need, for a class what is held and assessed by `date`, and what the caller may change; with `curriculumId` also that subject's legal competences and the competences of the layer shown (none for the school's standard) Per subject also `left`, the blocks the layer leaves out, and `offers`, the offered blocks it does not take; `unusedNeeds`, the needs for a block the layer does not use; with `curriculumId` the `missing` competences |
 | `set_class_block` | yes (idempotent) | `PUT /exam/api/classes/:id/curriculum/blocks/:block` - places a block for one class in a `grade` and `semester`, or with `school: true` returns it to the school's place; cuts a class that follows a line loose (`cutLoose`); an admin's, or a teacher's who teaches the subject in that class |
 | `set_line_block` | yes (idempotent); the line's owners, an admin | `PUT /exam/api/programmes/:id/lines/:line/blocks/:block`, `PUT .../blocks/:block/use` - the same for a line, for every class that follows it. Both tools take `use`: `true` takes an offered block (in `grade` and `semester`, else where it is meant for) and teaches a block left out again, `false` gives an offered block back and leaves a block of the school's standard out; the answer says `used`, the competences `missing` by it and the needs it leaves open (`openNeeds`) |
+| `set_line_pages` | yes (idempotent); the line's owners, an admin | `PUT /exam/api/curriculum-blocks/:id/use`, `PUT /exam/api/programmes/:id/lines/:line/blocks/:block/pages` - what a line uses of the pages and online tests of one block: `items` (`{ path }` or `{ setupId }`, 1 to 200) and `use` - `true` takes an offer and uses a page left out again, `false` gives an offer back and leaves a page of the standard out; all or nothing, a page the block does not hold is refused and named; the answer says per item `offered`, `used` and `reason` |
+| `set_class_pages` | yes (idempotent) | `PUT /exam/api/classes/:id/curriculum/blocks/:block/pages` - the same for one class; cuts a class that follows a line loose (`cutLoose`); an admin's, or a teacher's who teaches the subject in that class |
 | `create_block` | yes | `POST /exam/api/curricula/:id/blocks` with `offered` - adds an offered block (German *Angebot*) to a curriculum, meant for a `grade` and `semester`; every teacher |
 | `update_block` | yes, destructive with `offered` and `confirm`; an offered block every teacher, the school's standard and `offered` an admin | `PATCH /exam/api/curriculum-blocks/:id`, `PUT .../move`, `PUT .../offered` - a block's `title`, `grade` and `semester`; `offered: false` makes an offered block one of the school's standard, `offered: true` the reverse, which answers without `confirm` the lines and classes that would stop teaching it (`stops`) and changes nothing |
 | `delete_block` | yes, destructive; every teacher | `DELETE /exam/api/curriculum-blocks/:id` - removes an offered block; refused while a line or a class takes it, naming them, and for a block of the school's standard |
@@ -296,6 +298,20 @@ teaches before the change that the class has not held. `compare_class_line` answ
 `set_class_line` with `from` makes the change, `move_class_line_change` and `take_back_class_line_change` correct the last
 one. A write into a semester of an earlier line (`set_class_block`, `set_block_competences` with `classId`) is refused
 with the day that stretch ended. Every day is written `YYYY-MM-DD`.
+
+**Offers among the pages of a block** (`block-page-offers`): within a block a page or an online test is part of the
+standard or an offer. `get_curriculum` carries on each `offered` and `used` - whether the line shown counts it; without a
+line, what the school's standard uses - and, when it is not used, `reason` (`left`: a page of the standard the line leaves
+out, `notTaken`: an offer it does not take). `get_class_curriculum` with `curriculumId` carries the same as `pages` on
+each block of that subject (`path` or `setupId`, `name`, `offered`, `used`, `reason`), and its `held` counts only the
+pages the layer uses, as `compare_class_line` does for the compared line. `get_lesson_log` lists `unusedItems`, the pages
+and online tests of the course's blocks its line does not use (`blockId`, `block`, `path` or `setupId`, `name`, `offered`,
+`used: false`, `reason`): they are not among what is not planned yet, create no graded work and ask for no test.
+`set_curriculum` takes `offered` per page and online test, from every teacher: left out, an item of a page the block
+holds already stays what it is, and a new one is part of the standard; a line's choice stays for a page the block still
+holds. An offer counts for a course only once the line its class follows takes it: `set_line_pages` (the line's owners,
+an admin) and `set_class_pages` (which cuts a class loose that still follows a line) take and leave pages; nothing is
+removed by either.
 
 **Grades** (`docs-exam-module.md`, Curricula): a curriculum is one subject over all its grades, 1 to 9. Every block of
 `get_curriculum` and `set_curriculum` carries a `grade` beside its `semester`; `set_curriculum` refuses a block without

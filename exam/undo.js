@@ -552,6 +552,15 @@ function blockLayerRows(db, curriculumId) {
   };
 }
 
+/** What the lines take and leave out among the pages of a curriculum's blocks (`line_item_use`, `block-page-offers`), every column. */
+function itemUseRows(db, curriculumId) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_item_use'").get()) return [];
+  return db
+    .prepare("SELECT t.* FROM line_item_use t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.line_id, t.block_id, t.path, t.setup_id")
+    .all(curriculumId)
+    .map((row) => ({ ...row }));
+}
+
 /**
  * Runs `change()`, a removal in curriculum `curriculumId` (design D5); undone
  * by putting back its blocks and items as they were, under their ids, so the
@@ -559,8 +568,11 @@ function blockLayerRows(db, curriculumId) {
  * placed it, which lines left it out, what it covered in them and what it
  * needed and was needed by. A
  * block that is still there is put right in place, so no line loses its place
- * for it. Refused when the
- * curriculum changed since.
+ * for it. What the lines take and leave out among the pages
+ * (`block-page-offers`) goes back with it: a page made an offer or part of
+ * the standard, an offer added and taken at once, an item moved into another
+ * block. Refused when the
+ * curriculum changed since, or what a line takes and leaves there.
  */
 export function withCurriculumChange(db, curriculumId, change) {
   const before = curriculumRows(db, curriculumId);
@@ -569,19 +581,22 @@ export function withCurriculumChange(db, curriculumId, change) {
   const names = forecastItemNames(db, curriculumId);
   const ticks = new Set(pageTickRows(db, curriculumId).map((row) => JSON.stringify(row)));
   const slides = new Set(testSlideRows(db, curriculumId));
+  const use = itemUseRows(db, curriculumId);
   const answer = change();
   // Competences another page took over from the one an item named before (curriculum-competences D2).
   const copied = pageTickRows(db, curriculumId).filter((row) => !ticks.has(JSON.stringify(row)));
   // And the mark "test required" it took over with them (slide-tests D1).
   const marked = testSlideRows(db, curriculumId).filter((path) => !slides.has(path));
   const after = JSON.stringify(curriculumRows(db, curriculumId));
-  if (after === JSON.stringify(before)) return { answer, restore: null };
+  const useAfter = JSON.stringify(itemUseRows(db, curriculumId));
+  if (after === JSON.stringify(before) && useAfter === JSON.stringify(use)) return { answer, restore: null };
   return {
     answer,
     restore() {
       inTransaction(db, () => {
         if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(curriculumId)) throw changed();
         if (JSON.stringify(curriculumRows(db, curriculumId)) !== after) throw changed();
+        if (JSON.stringify(itemUseRows(db, curriculumId)) !== useAfter) throw changed();
         // Deleting the blocks clears the forecast's names of their items: the names of now and of before go back.
         const current = forecastItemNames(db, curriculumId);
         db.prepare("DELETE FROM curriculum_item WHERE block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)").run(curriculumId);
@@ -611,6 +626,12 @@ export function withCurriculumChange(db, curriculumId, change) {
         // The settings of planned graded work the removal took with it (assessments-from-planning D2).
         restoreSetups(db, settings);
         for (const row of before.items) putBack(db, "curriculum_item", row);
+        // What the lines took and left out among the pages, as it stood: the rows of now go, those of before come back for the lines that are still there.
+        if (use.length > 0 || useAfter !== "[]") {
+          db.prepare("DELETE FROM line_item_use WHERE block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)").run(curriculumId);
+          const lineThere = db.prepare("SELECT 1 FROM line WHERE id = ?");
+          for (const row of use) if (lineThere.get(row.line_id)) putBack(db, "line_item_use", row);
+        }
         const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
         for (const row of [...current, ...names]) name.run(row.item_id, row.id);
         for (const row of copied) db.prepare("DELETE FROM competence_page WHERE line_id = ? AND competence_id = ? AND path = ?").run(row.line_id, row.competence_id, row.path);

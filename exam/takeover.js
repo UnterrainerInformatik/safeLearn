@@ -115,10 +115,12 @@ export function compareLine(db, cohort, curriculumId, { lineId = null, date = nu
 
   // The blocks: held as the board reads it, over all the class's school years.
   const held = heldUntil(db, courses, heldBy ?? today);
-  const items = heldItemsOf(db, curriculumId);
+  // The pages and online tests the compared line uses (`block-page-offers`); of a block it does not teach, all of them: whether the class held something of it.
+  const items = heldItemsOf(db, curriculumId, targetId);
+  const every = heldItemsOf(db, curriculumId, targetId, { every: true });
   const blocks = { open: [], held: [], dropped: [] };
   for (const place of places.values()) {
-    const list = items.get(place.id) ?? [];
+    const list = (place.used ? items : every).get(place.id) ?? [];
     const done = list.filter((item) => (item.path !== null ? held.paths.has(item.path) : held.setups.has(item.setupId))).length;
     const told = { id: place.id, title: place.title, grade: place.grade, semester: place.semester, label: semesterLabel(place), held: { done, total: list.length } };
     if (!place.used) {

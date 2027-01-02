@@ -20,7 +20,7 @@
  */
 
 import { cohortOf, gradeOfClass } from "./classes.js";
-import { placesOf, usedPlacesOf } from "./class-curriculum.js";
+import { itemUseOf, placesOf, useIn, usedPlacesOf } from "./class-curriculum.js";
 import { dayOfCourse, effectiveLineId } from "./lines.js";
 
 /** Whether the database knows grades yet (migration 066). */
@@ -94,15 +94,24 @@ export function unusedOf(db, course) {
  *   another. `unused` are the ids of the blocks its class does not use: they
  *   are none of the three.
  * - `itemIds`, `paths` and `setupIds`: the items of those blocks, the pages
- *   they name and their online tests; `movedPaths` and `movedSetupIds`, those
- *   of the blocks moved in.
+ *   they name and their online tests, as far as the course's line uses them
+ *   (`block-page-offers`, `itemUseOf`); `movedPaths` and `movedSetupIds`,
+ *   those of the blocks moved in.
+ * - `unusedItems`: the pages and online tests of those blocks the line does
+ *   not use, `[{ blockId, path, setupId, offered, reason }]` with `reason`
+ *   `left` for a page of the standard the line leaves out and `notTaken` for
+ *   an offer it does not take. They count for nothing in the course: not as
+ *   not planned yet, not for graded work, not for a test slide. A page the
+ *   line uses in one block of the course and not in another is used.
  * - `holds(item)`: whether a page (`path`) or an online test (`setupId`) is
- *   among them. A page counts wherever it stands, as its ticks do.
+ *   among what is used. A page counts wherever it stands, as its ticks do.
  * - `otherBlock(item)`: for a page or an online test the curriculum holds
  *   only in blocks the course is not shown, the first of those blocks,
  *   `{ id, grade, title }` with the grade the class teaches it in, and for a
  *   block the class does not use `used: false` and `reason`, `left` or
- *   `notTaken` (`subject-blocks`); null for
+ *   `notTaken` (`subject-blocks`); for a page or an online test of a block
+ *   of the course that its line does not use, that block with `unusedItem:
+ *   true` and `reason` (`block-page-offers`); null for
  *   what the course is shown and for what the curriculum does not hold at
  *   all, such as a page a lesson plan names by hand.
  *
@@ -111,16 +120,25 @@ export function unusedOf(db, course) {
 export function courseScope(db, course) {
   const curriculumId = curriculumOf(course);
   const grade = gradeOf(course);
-  const scope = { curriculumId, grade, whole: grade === null, places: new Map(), blockIds: new Set(), movedIn: new Set(), movedOut: new Set(), unused: new Set(), itemIds: new Set(), paths: new Set(), setupIds: new Set(), movedPaths: new Set(), movedSetupIds: new Set() };
+  const scope = { curriculumId, grade, whole: grade === null, places: new Map(), blockIds: new Set(), movedIn: new Set(), movedOut: new Set(), unused: new Set(), itemIds: new Set(), paths: new Set(), setupIds: new Set(), movedPaths: new Set(), movedSetupIds: new Set(), unusedItems: [] };
   const others = { paths: new Map(), setups: new Map() };
+  // The pages and online tests of the course's blocks its line does not use, by what they name.
+  const notUsed = { paths: new Map(), setups: new Map() };
   // A due element is of its homework's page.
   const pathOf = (item) => item.path ?? item.dueOf ?? null;
   const setupOf = (item) => item.setupId ?? item.setup_id ?? null;
   scope.holds = (item) => (pathOf(item) !== null ? scope.paths.has(pathOf(item)) : scope.setupIds.has(setupOf(item)));
-  scope.otherBlock = (item) => (scope.holds(item) ? null : (pathOf(item) !== null ? others.paths.get(pathOf(item)) : others.setups.get(setupOf(item))) ?? null);
+  scope.otherBlock = (item) => {
+    if (scope.holds(item)) return null;
+    const [unusedHere, elsewhere] = pathOf(item) !== null ? [notUsed.paths.get(pathOf(item)), others.paths.get(pathOf(item))] : [notUsed.setups.get(setupOf(item)), others.setups.get(setupOf(item))];
+    return unusedHere ?? elsewhere ?? null;
+  };
   if (curriculumId === null) return scope;
   const graded = hasGrades(db);
-  scope.places = graded ? placesOf(db, curriculumId, grade === null ? null : lineOfCourse(db, course)) : new Map();
+  // A course without a grade, and one whose class follows no line, reads the school: the standard.
+  const lineId = graded && grade !== null ? lineOfCourse(db, course) : null;
+  scope.places = graded ? placesOf(db, curriculumId, lineId) : new Map();
+  const use = itemUseOf(db, curriculumId, lineId);
   const order = graded ? "b.grade, b.semester, b.position, b.id" : "b.semester, b.position, b.id";
   const items = db
     .prepare(`SELECT i.id, i.block_id, i.path, i.setup_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY ${order}, i.position, i.id`)
@@ -147,6 +165,12 @@ export function courseScope(db, course) {
       continue;
     }
     const moved = scope.movedIn.has(item.block_id);
+    const told = item.path !== null || item.setup_id !== null ? useIn(use, item.block_id, { path: item.path, setupId: item.setup_id }) : null;
+    if (told && !told.used) {
+      const [map, key] = item.path !== null ? [notUsed.paths, item.path] : [notUsed.setups, item.setup_id];
+      if (!map.has(key)) map.set(key, { ...blocks.get(item.block_id), unusedItem: true, reason: told.reason, offered: told.offered });
+      continue;
+    }
     scope.itemIds.add(item.id);
     if (item.path !== null) {
       scope.paths.add(item.path);
@@ -154,6 +178,16 @@ export function courseScope(db, course) {
     } else if (item.setup_id !== null) {
       scope.setupIds.add(item.setup_id);
       if (moved) scope.movedSetupIds.add(item.setup_id);
+    }
+  }
+  // Used in one block of the course and not in another: used.
+  for (const [map, held, name] of [
+    [notUsed.paths, scope.paths, "path"],
+    [notUsed.setups, scope.setupIds, "setupId"],
+  ]) {
+    for (const [key, block] of [...map]) {
+      if (held.has(key)) map.delete(key);
+      else scope.unusedItems.push({ blockId: block.id, path: null, setupId: null, [name]: key, offered: block.offered, reason: block.reason });
     }
   }
   return scope;

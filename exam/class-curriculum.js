@@ -28,7 +28,10 @@
  * in `lines.js`); nothing here asks.
  */
 
-import { classesOfCohort, currentYear, dateParam, InvalidInputError, NotFoundError, now, ConflictError } from "./classes.js";
+import path from "node:path";
+
+import { parsePageName } from "../material-names.js";
+import { classesOfCohort, currentYear, dateParam, inTransaction, InvalidInputError, NotFoundError, now, ConflictError } from "./classes.js";
 
 /** Whether the database holds the places of lines yet (migration 068). */
 export function hasClassLayer(db) {
@@ -38,6 +41,11 @@ export function hasClassLayer(db) {
 /** Whether the database knows offered blocks and what a line leaves out yet (migration 069). */
 export function hasOffered(db) {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block_left'").get() !== undefined;
+}
+
+/** Whether the database knows offers among the pages of a block, and what a line uses of them, yet (migration 071). */
+export function hasItemUse(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_item_use'").get() !== undefined;
 }
 
 /** The grades a programme's table of lessons covers, and so the board: 1 to 5. */
@@ -250,6 +258,127 @@ export function setLineBlockUse(db, lineId, blockId, use, { place = null, progra
     if (sent !== null) setLineBlock(db, lineId, blockId, sent, { programmeId, username, at });
   }
   return placesOf(db, block.curriculum_id, lineId).get(blockId);
+}
+
+// ------------------------------------------------- the pages a line uses
+
+/** A page (`path`) or an online test (`setupId`) as a key within its block. */
+const pageKey = (item) => (item.path !== null && item.path !== undefined ? `p ${item.path}` : `s ${item.setupId ?? item.setup_id}`);
+
+/**
+ * Which pages and online tests of each block of curriculum `curriculumId`
+ * line `lineId` uses, or with null the school (`block-page-offers`, design
+ * 4): a map from the block's id to `[{ path, setupId, offered, used, reason
+ * }]`, each page and each online test once per block, in the block's order.
+ *
+ * `offered` says that the page is an offer in that block - standing there
+ * twice, only when each of its items is one -, `used` that the layer counts
+ * it: `offered ? the line takes it : the line does not leave it out`
+ * (`line_item_use`, migration 071). `reason` is null for what is used, `left`
+ * for a page of the standard the line leaves out and `notTaken` for an offer
+ * it does not take. The school, and so a course whose class follows no line,
+ * uses what is part of the standard and nothing else.
+ *
+ * This is the one reading of "does this line count this page". A course's
+ * scope (`course-scope.js`), the board, the comparison of a takeover, the
+ * curriculum's pages and the MCP tools all ask it. Text items and dividers
+ * are neither and are not listed.
+ */
+export function itemUseOf(db, curriculumId, lineId = null) {
+  const blocks = new Map();
+  if (curriculumId === null || curriculumId === undefined) return blocks;
+  const known = hasItemUse(db);
+  // A database of an older schema (a migration's check stops there): no offers, and before online tests no `setup_id` either.
+  const setups = known || db.prepare("SELECT 1 FROM pragma_table_info('curriculum_item') WHERE name = 'setup_id'").get() !== undefined;
+  const rows = db
+    .prepare(
+      `SELECT i.block_id, i.path, ${setups ? "i.setup_id" : "NULL AS setup_id"}, ${known ? "i.offered" : "0 AS offered"} FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
+       WHERE b.curriculum_id = ? AND (i.kind = 'page'${setups ? " OR (i.path IS NULL AND i.setup_id IS NOT NULL)" : ""}) ORDER BY i.position, i.id`
+    )
+    .all(curriculumId);
+  const departs = new Set(
+    known && lineId !== null && lineId !== undefined
+      ? db
+          .prepare("SELECT block_id, path, setup_id FROM line_item_use WHERE line_id = ?")
+          .all(lineId)
+          .map((row) => `${row.block_id} ${pageKey(row)}`)
+      : []
+  );
+  for (const row of rows) {
+    const list = blocks.get(row.block_id) ?? [];
+    const found = list.find((each) => each.path === row.path && each.setupId === row.setup_id);
+    if (found) found.offered = found.offered && row.offered === 1;
+    else list.push({ path: row.path, setupId: row.setup_id, offered: row.offered === 1 });
+    blocks.set(row.block_id, list);
+  }
+  for (const [blockId, list] of blocks) {
+    for (const item of list) {
+      const departure = departs.has(`${blockId} ${pageKey(item)}`);
+      item.used = item.offered ? departure : !departure;
+      item.reason = item.used ? null : item.offered ? "notTaken" : "left";
+    }
+  }
+  return blocks;
+}
+
+/** What `use` (`itemUseOf`) says of the page or online test `item` (`{ path }` or `{ setupId }`) in block `blockId`, or null for one the block does not hold. */
+export function useIn(use, blockId, item) {
+  const key = pageKey(item);
+  return (use.get(blockId) ?? []).find((each) => pageKey(each) === key) ?? null;
+}
+
+/** A page or an online test as a refusal names it: the page's name without its position, an online test's title. */
+export function pageTitle(db, item) {
+  if (item.path !== null && item.path !== undefined) return parsePageName(path.posix.basename(String(item.path))).name;
+  return db.prepare("SELECT title FROM planned_setup WHERE id = ?").get(item.setupId ?? item.setup_id ?? null)?.title ?? String(item.setupId ?? "");
+}
+
+const itemsMax = 200;
+
+/**
+ * Lets line `lineId` use the pages and online tests `items` of block
+ * `blockId` or not (`block-page-offers`, design 2, 6). `items` are `[{ path
+ * }]` and `[{ setupId }]`. `use` true takes an offer and uses a page of the
+ * standard the line left out again; `use` false gives an offer back and
+ * leaves a page of the standard out.
+ *
+ * All or nothing: a page or an online test the block does not hold is
+ * refused and named, in `params.page` and as the list `items`. Refused for a
+ * block of another curriculum and for the closed line of a stretch that
+ * ended. Nothing else changes: not the item, its note, its ticks or its
+ * setup, and nothing of what the block covers in the line. Answers what the
+ * line then uses of the items sent, `[{ path, setupId, offered, used, reason
+ * }]`.
+ */
+export function setLineItemUse(db, lineId, blockId, items, use, { username = null, at = now() } = {}) {
+  if (typeof use !== "boolean") throw new InvalidInputError("exam.errors.pageOffers.use");
+  const { block } = lineAndBlock(db, lineId, blockId, null);
+  if (!hasItemUse(db)) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  if (!Array.isArray(items) || items.length === 0 || items.length > itemsMax) throw new InvalidInputError("exam.errors.pageOffers.items", { max: itemsMax });
+  const sent = items.map((item) => {
+    const corpusPath = typeof item?.path === "string" && item.path !== "" ? item.path : null;
+    const setupId = corpusPath === null && Number.isInteger(item?.setupId) ? item.setupId : null;
+    if (corpusPath === null && setupId === null) throw new InvalidInputError("exam.errors.pageOffers.items", { max: itemsMax });
+    return { path: corpusPath, setupId };
+  });
+  const held = itemUseOf(db, block.curriculum_id, lineId);
+  const strangers = sent.filter((item) => useIn(held, blockId, item) === null);
+  if (strangers.length > 0) {
+    const error = new NotFoundError("exam.errors.pageOffers.notInBlock", { page: strangers.map((item) => pageTitle(db, item)).join(", "), title: block.title });
+    error.items = strangers;
+    throw error;
+  }
+  inTransaction(db, () => {
+    const take = db.prepare("INSERT OR IGNORE INTO line_item_use (line_id, block_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?, ?)");
+    const drop = db.prepare("DELETE FROM line_item_use WHERE line_id = ? AND block_id = ? AND path IS ? AND setup_id IS ?");
+    for (const item of sent) {
+      // A row is the departure: an offer taken, a page of the standard left out.
+      if (useIn(held, blockId, item).offered === use) take.run(lineId, blockId, item.path, item.setupId, username, at);
+      else drop.run(lineId, blockId, item.path, item.setupId);
+    }
+  });
+  const after = itemUseOf(db, block.curriculum_id, lineId);
+  return sent.map((item) => ({ ...useIn(after, blockId, item) }));
 }
 
 // ------------------------------------------------------------------ the needs

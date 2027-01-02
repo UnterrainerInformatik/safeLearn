@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { mdFilesMap } from "../obsidian.js";
 import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundError, scopeSql, visibleRecord } from "./classes.js";
+import { hasItemUse } from "./class-curriculum.js";
 import { hasCompetences } from "./competences.js";
 import { semesterOf } from "./grading.js";
 import { handoutResolves } from "./handout.js";
@@ -85,6 +86,8 @@ const groupedPlaces = Object.freeze({
     ticks: "UPDATE OR IGNORE competence_page SET path = ? WHERE path = ? AND curriculum_id = ?",
     // And so does the mark "test required" of a presentation (slide-tests D1).
     slides: "UPDATE OR IGNORE curriculum_test_slide SET path = ? WHERE path = ? AND curriculum_id = ?",
+    // And what a line takes and leaves out of the page in its blocks (`block-page-offers`, design 2).
+    use: "UPDATE OR IGNORE line_item_use SET path = ? WHERE path = ? AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)",
     href: (row) => `/exam/curricula/${row.id}`,
   },
   plan: {
@@ -230,6 +233,7 @@ function correctGroup(db, scope, { kind, id, from, to }) {
     if (place.ticks && hasCompetences(db)) db.prepare(place.ticks).run(to, from, id);
     if (place.slides && hasTestSlides(db)) db.prepare(place.slides).run(to, from, id);
     if (place.earlier && hasDoneEarlier(db)) db.prepare(place.earlier).run(to, from, id);
+    if (place.use && hasItemUse(db)) db.prepare(place.use).run(to, from, id);
     return count;
   });
   console.log(`[exam] ${changed} path(s) of ${kind} ${id} corrected: ${from} -> ${to}`);

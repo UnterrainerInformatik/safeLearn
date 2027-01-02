@@ -379,7 +379,7 @@ describe("a class that is planned for itself holds a copy", () => {
       followed: false,
       line: getLine(db, made.line),
       // The competence only the class holds, with the tick on its column; a wording of its own is no loss of a competence.
-      loses: { competences: [{ id: own, name: "Kafka Streams einsetzen", ticks: 1 }], places: [{ blockId: made.blocks.kubernetes, title: "Kubernetes", own: { grade: 5, semester: 1 }, line: { grade: 4, semester: 2 } }], blocks: [] },
+      loses: { competences: [{ id: own, name: "Kafka Streams einsetzen", ticks: 1 }], places: [{ blockId: made.blocks.kubernetes, title: "Kubernetes", own: { grade: 5, semester: 1 }, line: { grade: 4, semester: 2 } }], blocks: [], pages: [] },
     });
     assert.equal(state(), before);
     for (const confirm of [false, "yes", 1]) assert.equal(followLine(db, made.a.cohort, made.id, made.line, { confirm }).followed, false, `confirm ${confirm}`);

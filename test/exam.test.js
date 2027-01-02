@@ -17853,7 +17853,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const brick = `.sl-exam-item[data-item="${itemIds[0]}"]`;
       assert.ok((await page.$eval(`${brick} .sl-exam-item-note`, (field) => field.getBoundingClientRect().width)) < 5, "folded while empty");
       const surface = await (await page.$(brick)).boundingBox();
-      await page.mouse.click(surface.x + surface.width * 0.75, surface.y + surface.height / 2);
+      // Left of the brick's tools, which lie over the end of its line while it is pointed at and hold the menu too (`block-page-offers`).
+      await page.mouse.click(surface.x + surface.width * 0.6, surface.y + surface.height / 2);
       assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("sl-exam-item-note")), true);
       assert.ok((await page.$eval(`${brick} .sl-exam-item-note`, (field) => field.getBoundingClientRect().width)) > 40, "shown with the focus");
     } finally {
@@ -21472,7 +21473,8 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     const tech = docker.items[0];
     const drag = async (from, to) => {
       const point = (selector) => page.$eval(selector, (node) => ((box) => [box.x + box.width / 2, box.y + box.height / 2])(node.getBoundingClientRect()));
-      await page.$eval(from, (node) => node.scrollIntoView({ block: "center" }));
+      // The target in the middle: the brick dragged lies a block below it, and neither may stand under the page's band.
+      await page.$eval(to, (node) => node.scrollIntoView({ block: "center" }));
       const [x1, y1] = await point(from);
       const [x2, y2] = await point(to);
       await page.mouse.move(x1, y1);

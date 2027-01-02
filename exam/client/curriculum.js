@@ -36,6 +36,14 @@
  * still to assess. The competences themselves are changed on the subject's
  * first page (`subject.js`).
  *
+ * A page and an online test stand in their block as part of the standard or
+ * as an offer (`block-page-offers`). With a line shown, each says in words
+ * whether that line uses it; who may change the line - or, on a page opened
+ * for a course, the teacher of the subject in that class - takes an offer,
+ * gives it back, leaves a page of the standard out and uses it again there.
+ * Every teacher adds an offer and changes what an item is. A block's head,
+ * the hints and "Still to assess" count what the line shown uses.
+ *
  * The frame of a curriculum - its names, its blocks, its competences and
  * that it exists - is an admin's (`curriculum`, class-curriculum design 6).
  * Every answer says with `frame` whether the session may change it; without
@@ -45,7 +53,7 @@
  */
 
 import { announce, button, clearRefusals, countedAsSaving, dangerButton, openDanger, defineExamElement, ExamElement, examApi, setApiView, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
-import { keepLine, lineChooser, lineNote, lineQuery } from "./line-chooser.js";
+import { keepLine, lineChooser, lineNote, lineQuery, showLine } from "./line-chooser.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
 import { pickHandout, pickPages } from "./handout-picker.js";
@@ -55,7 +63,7 @@ import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 import { CompetenceList, competenceName, competenceTexts, competenceTip, CompetenceTicks, gradeName, groupsOf, hideTip, legalName, textId, withLegal, withTip } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
-import { openCompetenceIds, stillToAssess, testHintOf } from "./slide-groups.js";
+import { isUsed, openCompetenceIds, stillToAssess, testHintOf } from "./slide-groups.js";
 import { slideMark, slideWords } from "./slides.js";
 import { ChangeMarks } from "./change-marks.js";
 
@@ -134,18 +142,28 @@ export function brickOf(entry) {
  * A block's head tells what it holds (`curriculum`): the number of pages of
  * each kind, in the kind's colour with its letters, of texts and, set apart,
  * of pages that are gone; an empty block says so.
+ *
+ * The pages and online tests counted are those the line shown uses
+ * (`block-page-offers`): with a line (`withLine`) the head says beside them
+ * how many offers that line does not take and how many pages it leaves out;
+ * without one it counts the standard and says how many offers the block holds.
  */
-function blockCounts(block) {
+function blockCounts(block, withLine = false) {
   const kinds = new Map();
   let texts = 0;
-  const tests = block.items.filter((item) => item.kind === "onlinetest").length;
+  const tests = block.items.filter((item) => item.kind === "onlinetest" && isUsed(item)).length;
   for (const item of block.items) {
     if (item.kind === "text") texts += 1;
-    else if (item.kind === "page" && !item.dead && item.materialKind) kinds.set(item.materialKind, (kinds.get(item.materialKind) ?? 0) + 1);
+    else if (item.kind === "page" && !item.dead && item.materialKind && isUsed(item)) kinds.set(item.materialKind, (kinds.get(item.materialKind) ?? 0) + 1);
   }
   const parts = [...kinds].map(([kind, count]) => h("span", { class: "sl-exam-block-count" }, `${count} `, kindBadge(kind)));
   if (tests > 0) parts.push(h("span", { class: "sl-exam-block-count is-online-test" }, t("exam.planned.countOnlineTests", { count: tests })));
   if (texts > 0) parts.push(h("span", { class: "sl-exam-block-count is-text" }, t("exam.curriculum.countText", { count: texts })));
+  const unused = (reason) => block.items.filter((item) => !isUsed(item) && item.reason === reason).length;
+  const offers = unused("notTaken");
+  const left = unused("left");
+  if (offers > 0) parts.push(h("span", { class: "sl-exam-block-count is-not-taken" }, withLine ? t("exam.pageOffers.countNotTaken", { count: offers }) : t("exam.pageOffers.countOffers", { count: offers })));
+  if (left > 0) parts.push(h("span", { class: "sl-exam-block-count is-left" }, t("exam.pageOffers.countLeft", { count: left })));
   const gone = block.items.filter(isGone).length;
   if (gone > 0) parts.push(h("span", { class: "sl-exam-block-count is-gone" }, t("exam.curriculum.goneIn", { count: gone })));
   if (block.items.length === 0) parts.push(h("span", { class: "sl-exam-block-count is-empty" }, t("exam.curriculum.blockEmpty")));
@@ -343,9 +361,145 @@ export class CurriculumView extends ExamElement {
     }
   }
 
+  // ------------------------------------------ pages a line uses (`block-page-offers`)
+
+  /**
+   * For whom a page is taken and left out here: the line shown when the
+   * session may change it, else the class of the course the page was opened
+   * for when the session may change that class's planning of the subject -
+   * which cuts a class that still follows the line loose. Null for anyone
+   * else and without a line: the school's standard takes and leaves nothing.
+   */
+  useTarget() {
+    const { line } = this.data;
+    if (!line) return null;
+    if (line.may === true) return { klass: null, name: this.lineName() };
+    const klass = this.forClass;
+    return klass?.may === true ? { klass, name: (klass.name ?? "").toUpperCase() } : null;
+  }
+
+  /** The word of the one change of use an item offers: an offer is taken and given back, a page of the standard left out and used again. */
+  static useAction(item) {
+    if (item.offered) return isUsed(item) ? { key: "give-back", label: t("exam.board.giveBack") } : { key: "take", label: t("exam.board.take") };
+    return isUsed(item) ? { key: "leave-out", label: t("exam.board.leaveOut") } : { key: "use-again", label: t("exam.pageOffers.useAgain") };
+  }
+
+  /**
+   * What a page or an online test says of itself beyond its name, where its
+   * ticks stand: that it is an offer, and with a line shown, in words,
+   * whether that line takes it or leaves it out. What the line does not use
+   * offers the way back beside the words, for who may change it. Nothing for
+   * a page of the standard the line uses.
+   */
+  useWords(item, block) {
+    const name = this.lineName();
+    const used = isUsed(item);
+    const words = !name ? null : item.offered ? (used ? t("exam.pageOffers.takenBy", { name }) : t("exam.pageOffers.notTakenBy", { name })) : used ? null : item.kind === "onlinetest" ? t("exam.pageOffers.leftByTest", { name }) : t("exam.pageOffers.leftBy", { name });
+    if (!item.offered && !words) return null;
+    const action = used || !this.useTarget() ? null : CurriculumView.useAction(item);
+    return h(
+      "span",
+      { class: "sl-exam-page-use", "data-use": used ? "used" : item.reason ?? "unused" },
+      item.offered ? h("span", { class: "sl-exam-page-offer" }, t("exam.offers.tag")) : null,
+      words ? h("span", { class: "sl-exam-page-use-words" }, words) : null,
+      action ? button({ label: action.label, class: "sl-exam-quiet-action sl-exam-page-use-action", "data-focus": `page-use-${item.id}`, "data-use-action": action.key, "aria-label": t("exam.frame.actionOn", { action: action.label, target: CurriculumView.itemLabel(item) }), action: () => this.setUse(item, block, true) }) : null
+    );
+  }
+
+  /**
+   * What is done with a page or an online test beyond moving and removing
+   * it, in the menu among its tools: the change of its use for who may make
+   * it, and for every teacher making it an offer or part of the standard.
+   */
+  itemMenu(item, block, name) {
+    if (item.kind !== "page" && item.kind !== "onlinetest") return null;
+    const action = this.useTarget() ? CurriculumView.useAction(item) : null;
+    return menu({
+      label: t("exam.pageOffers.menu", { label: name }),
+      class: "sl-exam-item-menu",
+      items: [
+        action ? { key: action.key, label: action.label, action: () => this.setUse(item, block, !isUsed(item)) } : null,
+        item.offered ? { key: "into-standard", label: t("exam.pageOffers.intoStandard"), action: () => this.setItemOffered(item, block, false) } : { key: "make-offer", label: t("exam.pageOffers.makeOffer"), action: () => this.setItemOffered(item, block, true) },
+      ],
+    });
+  }
+
+  /**
+   * Lets the line shown use `item` of `block` or no more (`use`), with Undo.
+   * For the class of the page's course it is that class's own change: while
+   * the class still follows the line the page says first that it is planned
+   * for itself from then on and changes nothing until the teacher agrees;
+   * afterwards the page shows the class's copy and says so again.
+   */
+  async setUse(item, block, use) {
+    const target = this.useTarget();
+    if (!target) return null;
+    const title = CurriculumView.itemLabel(item);
+    const action = CurriculumView.useAction(item);
+    const told = { name: target.name, title };
+    const said = item.offered ? (use ? t("exam.pageOffers.taken", told) : t("exam.board.givenBack", told)) : use ? t("exam.pageOffers.usedAgain", told) : t("exam.board.leftOutDone", told);
+    const items = [item.kind === "onlinetest" ? { setupId: item.setupId } : { path: item.path }];
+    const focusKey = `item-brick-${item.id}`;
+    const { klass } = target;
+    if (!klass) return this.change(`/curriculum-blocks/${block.id}/use`, "PUT", { items, use }, { focusKey, undoText: said });
+    const send = async () => {
+      let token = null;
+      try {
+        const answer = await countedAsSaving(examApi(`/classes/${klass.id}/curriculum/blocks/${block.id}/pages`, { method: "PUT", body: { items, use }, onUndo: (given) => (token = given) }));
+        clearRefusals();
+        // The choice is the class's copy's now: the page shows it, as the line chooser would.
+        await showLine(this, answer.lineId);
+        focusField(this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`));
+        const text = answer.cut ? `${answer.cut.name ? t("exam.board.cutLoose", { name: target.name, line: answer.cut.name }) : t("exam.board.cutLooseNoLine", { name: target.name })} ${said}` : said;
+        // Taken back, the class follows its line again and the copy is gone: the page shows what the course's class follows.
+        if (token) undoNotice({ text, token, onUndone: () => (answer.cut ? showLine(this, null) : this.reload()) });
+        else announce(text);
+      } catch (error) {
+        refusalNotice(refusal(error));
+      }
+    };
+    if (!klass.follows) return send();
+    const dialog = openDialog({
+      title: t("exam.frame.actionOn", { action: action.label, target: title }),
+      class: "sl-exam-page-use-dialog",
+      body: h("p", { class: "sl-exam-page-use-cut" }, t("exam.board.cutLooseHint", { name: target.name })),
+      actions: [
+        button({ label: action.label, kind: "primary", class: "sl-exam-page-use-confirm", action: () => (dialog.close(), send()) }),
+        button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() }),
+      ],
+    });
+    return null;
+  }
+
+  /**
+   * Makes the page of `item` an offer in `block`, or part of the standard
+   * there: every teacher's, at once and with Undo. Out of the standard the
+   * notice names the lines and the classes planned for themselves that used
+   * it until then.
+   */
+  setItemOffered(item, block, offered) {
+    const told = { title: CurriculumView.itemLabel(item), block: block.title };
+    return this.change(`/curriculum-items/${item.id}`, "PATCH", { offered }, {
+      focusKey: `item-brick-${item.id}`,
+      undoText: (answer) => {
+        if (!offered) return t("exam.pageOffers.intoStandardDone", told);
+        const names = [...(answer.stops?.lines ?? []).map((line) => t("exam.pageOffers.stopLine", { name: line.name })), ...(answer.stops?.classes ?? []).map((klass) => t("exam.pageOffers.stopClass", { name: (klass.name ?? "").toUpperCase() }))];
+        return names.length > 0 ? `${t("exam.pageOffers.madeOffer", told)} ${t("exam.pageOffers.stopped", { names: names.join(", ") })}` : t("exam.pageOffers.madeOffer", told);
+      },
+    });
+  }
+
+  /** What is said once `count` offers were added to `block`: that they stand there, and the line that took them in the same step. */
+  offersAdded(answer, count, block) {
+    const added = t("exam.pageOffers.added", { count, block: block.title });
+    return answer.took ? `${added} ${t("exam.pageOffers.took", { count, name: answer.took.name ?? this.lineName() })}` : added;
+  }
+
   render(data) {
     this.data = data;
     this.keepFrame(data);
+    // The class of the course the page was opened for (`block-page-offers`): only the reading names it, so it is kept over the answers of the writes.
+    this.forClass = data.forClass ?? null;
     withLegal(data.competences, data.legalCompetences);
     // The lesson plans as the full reading answers them, with the courses in the reader's scope and their own course.
     this.forecasts = data.forecasts ?? [];
@@ -377,6 +531,14 @@ export class CurriculumView extends ExamElement {
       // Before the bricks' keys: in a box the arrow keys go from box to box.
       this.ticks.watch(this.root);
       brickKeys(this.root);
+      // The menu key, or Shift+F10, on a brick or a control in it opens the item's menu (`block-page-offers`): it stands behind the note's field, where the arrow keys stay in the field.
+      this.root.addEventListener("keydown", (event) => {
+        if (!(event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) || event.defaultPrevented || !(event.target instanceof Element) || event.target.closest(".sl-exam-popover, dialog")) return;
+        const trigger = event.target.closest(".sl-exam-item")?.querySelector(".sl-exam-item-menu");
+        if (!trigger) return;
+        event.preventDefault();
+        trigger.click();
+      });
       this.root.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || event.defaultPrevented || this.chosenItem === null || !(event.target instanceof Element) || event.target.matches("input[type=text], textarea, select")) return;
         if (!event.target.closest(".sl-exam-grade-sheet, .sl-exam-tick-chip")) return;
@@ -710,7 +872,7 @@ export class CurriculumView extends ExamElement {
     // The grade the page shows, in the heading behind the name.
     if (data.grade) this.heading?.append(" ", h("span", { class: "sl-exam-heading-grade" }, gradeName(data.grade)));
     // The page's "?" behind the name.
-    this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.slides.helpCurriculum")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
+    this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.slides.helpCurriculum")), h("p", {}, t("exam.curriculum.helpKeys")), h("p", {}, t("exam.pageOffers.help")), ...planningFlow()] });
   }
 
   /** The page's heading with the curriculum's name as text. */
@@ -868,7 +1030,9 @@ export class CurriculumView extends ExamElement {
   goneLine() {
     const items = this.data.blocks.flatMap((block) => block.items);
     const gone = items.filter(isGone);
-    const empty = items.filter((item, index) => item.testRequired && item.questions === 0 && items.findIndex((each) => each.path === item.path) === index);
+    // A test slide the line shown does not use asks for no test there (`block-page-offers`).
+    const slides = items.filter(isUsed);
+    const empty = slides.filter((item, index) => item.testRequired && item.questions === 0 && slides.findIndex((each) => each.path === item.path) === index);
     if (gone.length === 0 && empty.length === 0) return null;
     return h(
       "p",
@@ -1248,12 +1412,34 @@ export class CurriculumView extends ExamElement {
     );
     // Folded, its items stay in the document, hidden: a drop counts its position as before.
     const items = h("ol", { class: "sl-exam-items", "data-block": String(block.id), id: contents, hidden: folded }, block.items.map((item) => this.item(item, block)));
-    const addPages = async () => {
+    // As part of the standard, or with `offered` as offers (`block-page-offers`), which the line shown takes at once when the session may change it.
+    const addPages = async (offered = false) => {
       const inUse = new Map();
       for (const each of this.data.blocks) for (const item of each.items) if (item.kind === "page") inUse.set(item.path, [...new Set([...(inUse.get(item.path) ?? []), each.title])]);
       const paths = await pickPages({ inUse });
-      if (paths.length > 0) await this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: paths.map((path) => ({ kind: "page", path })) }, { focusKey: `add-pages-${block.id}` });
+      if (paths.length === 0) return;
+      const items = paths.map((path) => ({ kind: "page", path }));
+      if (!offered) await this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items }, { focusKey: `add-pages-${block.id}` });
+      else await this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items, offered: true }, { focusKey: `add-offer-${block.id}`, undoText: (answer) => this.offersAdded(answer, paths.length, block) });
     };
+    // One quiet button for the rarer way in: it asks what is added as an offer, pages or an online test.
+    const addOffer = menu({
+      label: t("exam.pageOffers.addTo", { title: block.title }),
+      single: true,
+      target: block.title,
+      class: "sl-exam-quiet-action sl-exam-add-offer",
+      items: [
+        {
+          key: "add-offer",
+          label: t("exam.pageOffers.add"),
+          choices: [
+            { key: "offer-pages", label: t("exam.curriculum.addPages"), action: () => addPages(true) },
+            { key: "offer-online-test", label: t("exam.planned.addOnlineTest"), action: () => this.addOnlineTest(block, true) },
+          ],
+        },
+      ],
+    });
+    addOffer.querySelector("button").dataset.focus = `add-offer-${block.id}`;
     // The block's foot in one quiet row, "Add pages" its one emphasised action, the text's field on demand (planning-quiet-editing D7).
     const addText = this.footField({
       fieldKey: `new-text-field-${block.id}`,
@@ -1267,7 +1453,7 @@ export class CurriculumView extends ExamElement {
     return h(
       "section",
       { class: `sl-exam-block${folded ? " is-folded" : ""}`, "data-block": String(block.id), "aria-label": block.title },
-      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, use ? h("span", { class: "sl-exam-offer-use" }, use) : null, blockCounts(block), actions, this.ticks.counts(block)),
+      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, use ? h("span", { class: "sl-exam-offer-use" }, use) : null, blockCounts(block, Boolean(this.data.line)), actions, this.ticks.counts(block)),
       // What the block covers in the line shown: only that can be ticked on its pages and online tests.
       folded ? null : this.coversLine(block),
       items,
@@ -1277,6 +1463,7 @@ export class CurriculumView extends ExamElement {
         button({ label: t("exam.curriculum.addPages"), kind: "primary", class: "sl-exam-add-pages is-small", "data-focus": `add-pages-${block.id}`, "aria-label": t("exam.curriculum.addPagesTo", { title: block.title }), action: addPages }),
         addText,
         button({ label: t("exam.planned.addOnlineTest"), class: "sl-exam-add-online-test sl-exam-quiet-action", "data-focus": `add-online-test-${block.id}`, "aria-label": t("exam.planned.addOnlineTestTo", { title: block.title }), action: () => this.addOnlineTest(block) }),
+        addOffer,
         button({ label: t("exam.curriculum.addDivider"), class: "sl-exam-add-divider sl-exam-quiet-action", "data-focus": `add-divider-${block.id}`, "aria-label": t("exam.curriculum.addDividerTo", { title: block.title }), action: () => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "divider" }] }, { focusKey: `add-divider-${block.id}` }) })
       )
     );
@@ -1309,7 +1496,7 @@ export class CurriculumView extends ExamElement {
       saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => ((item.note = value), this.marks.edited(item)) });
       const another = item.dead ? button({ label: t("exam.curriculum.anotherPage"), class: "sl-exam-item-another", "data-focus": `another-page-${item.id}`, "aria-label": t("exam.curriculum.anotherPageFor", { label: name }), "aria-haspopup": "dialog", action: () => this.anotherPage(item, label) }) : null;
       // The number of competences before the note: a note that opens on mouse-over must not push it from under the pointer.
-      body = [pageLine(item, [mark, this.slideSlot(item, name)]), another, this.ticks.chip(item, name), note];
+      body = [pageLine(item, [mark, this.slideSlot(item, name)]), another, this.useWords(item, block), this.ticks.chip(item, name), note];
     } else if (item.kind === "text") {
       // A text item reads as text, in full, a field when worked on (planning-quiet-editing D1).
       body = [
@@ -1327,7 +1514,7 @@ export class CurriculumView extends ExamElement {
       ];
     } else if (item.kind === "onlinetest") {
       // Renamed in its settings, for every place it stands (assessments-from-planning D2).
-      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), mark, h("span", { class: "sl-exam-item-text" }, item.text), this.ticks.chip(item, name)];
+      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), mark, h("span", { class: "sl-exam-item-text" }, item.text), this.useWords(item, block), this.ticks.chip(item, name)];
     } else {
       body = [h("hr", { class: "sl-exam-divider", "aria-label": t("exam.curriculum.divider") })];
     }
@@ -1343,7 +1530,8 @@ export class CurriculumView extends ExamElement {
     return h(
       "li",
       {
-        class: `sl-exam-item sl-exam-item-${item.kind}${item.dead ? " is-dead" : ""}${brick ? " sl-exam-brick" : ""} is-movable`,
+        // What the line shown does not use is set apart, and says which it is in words (`useWords`).
+        class: `sl-exam-item sl-exam-item-${item.kind}${item.dead ? " is-dead" : ""}${brick ? " sl-exam-brick" : ""}${item.offered ? " is-offer" : ""}${isUsed(item) ? "" : " is-unused"} is-movable`,
         "data-item": String(item.id),
         "data-focus": `item-brick-${item.id}`,
         "aria-label": item.kind === "divider" ? controlName(t, { title: label, where: block.title }) : null,
@@ -1353,7 +1541,7 @@ export class CurriculumView extends ExamElement {
       },
       h("div", { class: "sl-exam-item-body" }, this.settingsIcon(item, block), body),
       // Its grip and remove button in one chip, shown on the brick pointed at or focused (planning-quiet-editing D2).
-      h("span", { class: "sl-exam-brick-tools" }, handle, this.slideToggle(item, name), remove),
+      h("span", { class: "sl-exam-brick-tools" }, handle, this.slideToggle(item, name), this.itemMenu(item, block, name), remove),
       this.ticks.row(item, name)
     );
   }
@@ -1378,14 +1566,27 @@ export class CurriculumView extends ExamElement {
     });
   }
 
-  /** "Add an online test": its title and its units, proposed from the block's presentations; stored as the block's last item. */
-  addOnlineTest(block) {
+  /**
+   * "Add an online test": its title and its units, proposed from the block's
+   * presentations; stored as the block's last item - with `offered` as an
+   * offer (`block-page-offers`), told with Undo and with the line that took it.
+   */
+  addOnlineTest(block, offered = false) {
     openNewOnlineTest({
       curriculumId: this.data.id,
       blockId: block.id,
       title: block.title,
+      // A refusal is the dialog's to tell, so the request is sent here and not through `change`.
       add: async (item) => {
-        this.take(await countedAsSaving(examApi(`/curriculum-blocks/${block.id}/items`, { method: "POST", body: { items: [item] } })), `add-online-test-${block.id}`);
+        if (!offered) return this.take(await countedAsSaving(examApi(`/curriculum-blocks/${block.id}/items`, { method: "POST", body: { items: [item] } })), `add-online-test-${block.id}`);
+        let token = null;
+        const answer = await countedAsSaving(examApi(`/curriculum-blocks/${block.id}/items`, { method: "POST", body: { items: [item], offered: true }, onUndo: (given) => (token = given) }));
+        clearRefusals();
+        this.take(answer, `add-offer-${block.id}`);
+        const text = this.offersAdded(answer, 1, block);
+        if (token) undoNotice({ text, token, onUndone: () => this.reload() });
+        else announce(text);
+        return null;
       },
     });
   }

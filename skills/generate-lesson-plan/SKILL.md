@@ -31,6 +31,12 @@ a course.
    in order with their kind (`materialKind`: PRES, TECH, EXE, HW, …) and notes, texts, dividers and online tests.
    **Graded work** - a page of kind HW, STST, MTST or PROJ, or an online test - carries `graded`, its settings
    (`setup`) and what is still missing (`readiness`).
+   A page and an online test stand in their block as part of the standard or as an **offer** (`offered: true`, German
+   Angebot - e.g. a colleague's own slides beside the school's), and `used` says whether the line shown counts it; when
+   not, `reason` says why (`notTaken`: an offer the line does not take, `left`: a page of the standard it leaves out).
+   Plan what is `used`. An item with `used: false` is not planned matter: do not lay it out and do not tell it as
+   missing or not planned, unless the teacher asks for it - it then stands in the plan as any page, and creates no
+   graded work in a class whose line does not use it.
    Competences belong to a line (German Vorlage) of the curriculum, not to the curriculum: the answer shows those of its default line and names it in `line`; ask the teacher whether the plan is for another line (`list_lines`, then `lineId`) or for one class (`classId`).
    Where that line holds `competences`, each block names those it covers (`covers`) and each item those it carries. Keep the pages of one competence ahead of the graded
    work that assesses it, and tell the teacher of a competence of the semester that no graded work carries.
@@ -72,7 +78,10 @@ Per semester, in the curriculum's order:
   that takes such a lesson over gets the homework, test or project created. Each stands in the plan once as graded
   work; a later entry of the same page is only its discussion;
 - an online test for a topic the curriculum has none for: propose it with its units - the question categories of the
-  topic's presentations (`list_categories`) - and add it to the curriculum with `set_curriculum` only after the teacher agrees;
+  topic's presentations (`list_categories`) - and add it to the curriculum with `set_curriculum` only after the teacher agrees.
+  `set_curriculum` writes the whole curriculum: send every item with the `offered` it was read with. A page or online
+  test you add is part of the standard, and so counts for every course of the block, unless you send `offered: true`:
+  ask the teacher which it is - as an offer it counts for a course only once its class's line takes it (`set_line_pages`);
 - buffer lessons without entries, spread so that a test is never the first thing after a buffer;
 - texts for what is no page (`Project presentation`), at most 200 characters.
 

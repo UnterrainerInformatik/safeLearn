@@ -31,7 +31,8 @@ import {
   updateLegalCompetence,
 } from "./competences.js";
 import { asRefusal, cohortOf, ConflictError, currentYear, ForbiddenError, getCourse, inTransaction, InvalidInputError, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
-import { lineRow, requireLineChange, withLineChange } from "./lines.js";
+import { setLineItemUse } from "./class-curriculum.js";
+import { effectiveLine, lineRow, mayChangeClass, mayChangeLine, requireLineChange, withLineChange } from "./lines.js";
 import {
   addBlock,
   addItems,
@@ -50,6 +51,7 @@ import {
   renameCurriculum,
   requireBlockChange,
   setBlockOffered,
+  setItemOffered,
   setPlanned,
   setTestRequired,
   stoppersOf,
@@ -303,6 +305,21 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
       return null;
     }
   };
+  /**
+   * The class a curriculum's page was opened for (`cohortAsked`), as the
+   * page of a grade needs it to take and leave pages for that class alone
+   * (`block-page-offers`): `{ id, name, follows, may }` - `follows` whether
+   * the class still follows a line or none, so that a change of its own cuts
+   * it loose, `may` whether the session may change its planning of the
+   * subject. Null without such a class.
+   */
+  const classShown = async (req, curriculumId) => {
+    const cohort = await cohortAsked(req);
+    if (cohort === null) return null;
+    const course = getCourse(db, Number(req.query.course));
+    const line = effectiveLine(db, cohort, curriculumId);
+    return { id: course.classId, name: course.className, follows: !line || line.name !== null, may: mayChangeClass(db, await whoOf(req), cohort, curriculumId) };
+  };
   /** What `getCurriculum` and `subjectOf` need to show the line the request names, with whether the session may change it and its owners by name. */
   const lineShown = async (req) => ({ lineId: lineAsked(req), cohort: await cohortAsked(req), who: await whoOf(req), people: people() });
   /**
@@ -358,7 +375,13 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req), { insights: true }), programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })) }));
   frameApi("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
   // The whole curriculum, or with `grade` what the page of that grade shows (`curriculum-grades`).
-  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req), grade: viewOf(req).grade, ...(await lineShown(req)) }));
+  // Opened for a course, it also names that course's class (`classShown`), for which pages are taken and left out on the page of a grade.
+  api("get", "/curricula/:id", async (req) => {
+    const id = idOf(req.params.id);
+    const answer = getCurriculum(db, id, await classScope(db, req), { username: identityOf(req), grade: viewOf(req).grade, ...(await lineShown(req)) });
+    const klass = await classShown(req, id);
+    return klass ? { ...answer, forClass: klass } : answer;
+  });
   // The curriculum's first page: the subject over its grades, the blocks by title alone.
   api("get", "/curricula/:id/subject", async (req) => subjectOf(db, idOf(req.params.id), await classScope(db, req), await lineShown(req)));
   frameApi("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
@@ -400,14 +423,42 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const shown = (layers) => ({ lines: layers.lines.map((line) => (line.classes ? { ...line, classes: seen(line.classes) } : line)), classes: seen(layers.classes) });
     return { takes: shown(takersOf(db, id)), stops: shown(stoppersOf(db, id)) };
   });
-  api("post", "/curriculum-blocks/:id/items", (req) => {
+  // `{ items, position }`, with `offered: true` as offers (`block-page-offers`), which every teacher adds. An offer added while the page shows a line the
+  // session may change is taken by that line at once, in the same transaction: the answer says `took`, `{ id, name }` of the line, and Undo takes both back.
+  api("post", "/curriculum-blocks/:id/items", async (req, res) => {
     const id = idOf(req.params.id);
-    return inCurriculum(req, curriculumOfBlock(db, id), () => addItems(db, id, req.body ?? {}));
+    const curriculumId = curriculumOfBlock(db, id);
+    const body = req.body ?? {};
+    if (body.offered !== true) return inCurriculum(req, curriculumId, () => addItems(db, id, { items: body.items, position: body.position, offered: body.offered }));
+    const asked = lineAsked(req);
+    const line = asked === null ? null : lineRow(db, asked);
+    const takes = line !== null && line.curriculum_id === curriculumId && (line.closed_at ?? null) === null && mayChangeLine(db, await whoOf(req), line);
+    const change = () => inCurriculum(req, curriculumId, () => addItems(db, id, { items: body.items, position: body.position, offered: true, takeFor: takes ? line.id : null }, onPage(req)));
+    const answer = offerUndo(undo, req, res, write(() => withCurriculumChange(db, curriculumId, change)), { kind: "curriculum", id: curriculumId });
+    return takes ? { ...answer, took: { id: line.id, name: line.name } } : answer;
   });
   api("patch", "/curriculum-items/:id", (req, res) => {
     const id = idOf(req.params.id);
     // Another page for this item (planning-page-insights D10) can be undone; a note or a text is typed back.
     const curriculumId = curriculumOfItem(db, id);
+    // `{ offered }` makes the item's page an offer in its block or part of the standard there (`block-page-offers`): every teacher's, with Undo; the
+    // answer is the curriculum with `stops`, the lines and the classes planned for themselves that used the page until then.
+    if (req.body?.offered !== undefined) {
+      let told = null;
+      const answer = offerUndo(
+        undo,
+        req,
+        res,
+        write(() =>
+          withCurriculumChange(db, curriculumId, () => {
+            told = setItemOffered(db, id, req.body.offered);
+            return getCurriculum(db, curriculumId);
+          })
+        ),
+        { kind: "curriculum", id: curriculumId }
+      );
+      return { ...answer, changed: told.changed, stops: told.stops };
+    }
     const change = () => inCurriculum(req, curriculumId, () => updateItem(db, id, req.body ?? {}));
     if (req.body?.path === undefined) return change();
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, change), { kind: "curriculum", id: curriculumId });
@@ -439,6 +490,15 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const line = await lineToChange(req, curriculumId);
     return offerUndo(undo, req, res, write(() => withLineChange(db, { lineId: line.id }, change, onPage(req))), { kind: "curriculum", id: curriculumId });
   };
+  // What the line the page shows uses of a block's pages and online tests, `{ items: [{ path } | { setupId }], use }` (`block-page-offers`): true takes
+  // an offer and uses a page left out again, false gives an offer back and leaves a page of the standard out. All or nothing, with Undo; answers the
+  // curriculum with `items`, what the line then uses of those sent. A class's own planning is changed on its board's routes.
+  api("put", "/curriculum-blocks/:id/use", async (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfBlock(db, id);
+    const items = await inLine(req, res, curriculumId, (lineId) => setLineItemUse(db, lineId, id, req.body?.items, req.body?.use, { username: identityOf(req) }));
+    return { ...getCurriculum(db, curriculumId), items };
+  });
   api("post", "/curricula/:id/competences", async (req, res) => {
     const id = idOf(req.params.id);
     const added = await inLine(req, res, id, (lineId) => addCompetence(db, lineId, req.body ?? {}, onPage(req)));

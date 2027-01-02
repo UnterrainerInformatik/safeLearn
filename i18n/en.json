@@ -1177,6 +1177,15 @@
         "taken": "“{title}” is still taken by: {names}. An offer can be removed only once all of them gave it back.",
         "frameOffered": "Whether “{title}” is offered or belongs to the school's standard is the administration's to decide.",
         "notUsed": "The class does not teach the block “{title}”: the line or the class takes it or teaches it again first."
+      },
+      "pageOffers": {
+        "use": "Whether a page is used is yes or no.",
+        "items": "Name pages (path) or online tests (setupId) of the block, at least one and at most {max}.",
+        "offered": "Whether a page is an offer is yes or no.",
+        "kind": "Only a page or an online test can be an offer, not a line of text and not a divider.",
+        "notInBlock": "Not in the block “{title}”: {page}. Nothing was changed.",
+        "notTaken": "“{page}” is an offer in “{title}” that the class does not take: the line or the class takes it first.",
+        "left": "The class leaves “{page}” out in “{title}”: the line or the class uses it again first."
       }
     },
     "frame": {
@@ -3876,6 +3885,46 @@
       "moved": "The change of {name} in {subject} now holds from {date}.",
       "takenBack": "Change taken back: in {subject}, {line} holds for {name} again.",
       "dayTaken": "A change already holds from today, {date}: another change from a day is possible from tomorrow on."
+    },
+    "pageOffers": {
+      "backTaken": "{page} in {title}: the class takes the offer, the line does not.",
+      "backNotTaken": "{page} in {title}: the line takes the offer, the class does not.",
+      "backUsed": "{page} in {title}: the class uses the page, the line leaves it out.",
+      "backLeft": "{page} in {title}: the class leaves the page out, the line uses it.",
+      "panelHint": "Offers not taken and pages left out do not count as open; they can still be planned. This is changed in the curriculum.",
+      "panelPlanHint": "Offers do not count as open for a lesson plan; they can still be planned.",
+      "panelToGrade": "Curriculum, grade {grade}",
+      "panelToCurriculum": "The subject's curriculum",
+      "panelEntryNotTaken": "an offer in block {title} that the class does not take",
+      "panelEntryLeft": "left out by the class in block {title}",
+      "takenBy": "{name} takes it",
+      "notTakenBy": "{name} does not take it",
+      "leftBy": "{name} leaves it out",
+      "leftByTest": "{name} leaves it out",
+      "useAgain": "Use again",
+      "taken": "{name} takes “{title}”.",
+      "usedAgain": "{name} uses “{title}” again.",
+      "menu": "More on {label}",
+      "makeOffer": "Make it an offer",
+      "intoStandard": "Take into the standard",
+      "madeOffer": "“{title}” is now an offer in “{block}”.",
+      "intoStandardDone": "“{title}” is now part of the standard in “{block}”.",
+      "stopped": "Used until now by: {names}. It no longer counts for them.",
+      "stopLine": "line {name}",
+      "stopClass": "{name} (own planning)",
+      "add": "Add as an offer …",
+      "addTo": "Add to “{title}” as an offer",
+      "added_one": "{count} offer added to “{block}”.",
+      "added_other": "{count} offers added to “{block}”.",
+      "took_one": "{name} takes it.",
+      "took_other": "{name} takes them.",
+      "countNotTaken_one": "{count} offer not taken",
+      "countNotTaken_other": "{count} offers not taken",
+      "countOffers_one": "{count} offer",
+      "countOffers_other": "{count} offers",
+      "countLeft_one": "{count} left out",
+      "countLeft_other": "{count} left out",
+      "help": "A page or an online test is part of the standard in its block, or an offer. With a line shown, each brick says whether that line uses it; who may change the line takes an offer, gives it back, leaves a page out or uses it again. All of it stands in the brick's menu, which the menu key or Shift+F10 opens too."
     }
   }
 }

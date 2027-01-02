@@ -18,7 +18,7 @@
  */
 
 import { classesOfCohort, ConflictError, dateParam, ForbiddenError, inTransaction, InvalidInputError, lessonTeacherName, NotFoundError, now, problemAt, seesClass, viennaToday } from "./classes.js";
-import { currentClassOf, dayBefore, hasOffered, placesOf, refuseClosedLine, teachesIn } from "./class-curriculum.js";
+import { currentClassOf, dayBefore, hasItemUse, hasOffered, itemUseOf, pageTitle, placesOf, refuseClosedLine, teachesIn } from "./class-curriculum.js";
 
 const nameMax = 80;
 const ownersMax = 30;
@@ -352,16 +352,18 @@ const everyHeldTable = Object.freeze([
   { table: "line_block", key: ["block_id"], columns: ["block_id", "grade", "semester", "by", "at"] },
   // What the line leaves out of the school's standard (`subject-blocks`, migration 069); the offered blocks it takes are rows of `line_block`.
   { table: "line_block_left", key: ["block_id"], columns: ["block_id", "by", "at"] },
+  // The offers it takes and the pages of the standard it leaves out among the pages of a block (`block-page-offers`, migration 071).
+  { table: "line_item_use", key: ["block_id", "path", "setup_id"], columns: ["block_id", "path", "setup_id", "by", "at"] },
   { table: "line_competence", key: ["competence_id"], columns: ["competence_id", "position", "name", "description", "semester", "grade", "legal_id", "written_at", "written_by", "written_via"] },
   { table: "line_block_competence", key: ["block_id", "competence_id"], columns: ["block_id", "competence_id"] },
   { table: "competence_page", key: ["path", "competence_id"], columns: ["competence_id", "curriculum_id", "path"] },
   { table: "competence_setup", key: ["setup_id", "competence_id"], columns: ["competence_id", "setup_id"] },
 ]);
 
-/** Those of them the database holds: before migration 069 a line leaves nothing out. */
-const heldTables = (db) => (hasOffered(db) ? everyHeldTable : everyHeldTable.filter(({ table }) => table !== "line_block_left"));
+/** Those of them the database holds: before migration 069 a line leaves nothing out, before 071 it chooses no pages. */
+const heldTables = (db) => everyHeldTable.filter(({ table }) => (table !== "line_block_left" || hasOffered(db)) && (table !== "line_item_use" || hasItemUse(db)));
 
-/** Copies what line `fromId` holds into line `toId`, which holds nothing: the places and with them the offered blocks it takes, what it leaves out, the competences under their ids, the links and the ticks. */
+/** Copies what line `fromId` holds into line `toId`, which holds nothing: the places and with them the offered blocks it takes, what it leaves out, the pages it takes and leaves out, the competences under their ids, the links and the ticks. */
 function copyHeld(db, fromId, toId) {
   for (const { table, columns } of heldTables(db)) {
     db.prepare(`INSERT INTO ${table} (line_id, ${columns.join(", ")}) SELECT ?, ${columns.join(", ")} FROM ${table} WHERE line_id = ?`).run(toId, fromId);
@@ -513,7 +515,11 @@ export function columnTickCount(db, id) {
  * title, own: { grade, semester }, line: { grade, semester } }]`. `blocks`
  * are those the class takes and leaves out otherwise than the target
  * (`subject-blocks`), `[{ blockId, title, offered, own, line }]`: `own` and
- * `line` say whether the copy and the target use the block.
+ * `line` say whether the copy and the target use the block. `pages` are the
+ * pages and online tests of the blocks both use that the class takes and
+ * leaves out otherwise than the target (`block-page-offers`), `[{ blockId,
+ * title, path, setupId, name, offered, own, line }]`: `title` the block's,
+ * `name` the page's or the online test's.
  */
 function lossOf(db, own, target) {
   const competences = db
@@ -533,7 +539,18 @@ function lossOf(db, own, target) {
     if (a.used !== b.used) blocks.push({ blockId: a.id, title: a.title, offered: a.offered, own: a.used, line: b.used });
     else if (a.used && (a.grade !== b.grade || a.semester !== b.semester)) places.push({ blockId: a.id, title: a.title, own: { grade: a.grade, semester: a.semester }, line: { grade: b.grade, semester: b.semester } });
   }
-  return { competences, places, blocks };
+  const pages = [];
+  if (hasItemUse(db)) {
+    const theirUse = itemUseOf(db, own.curriculum_id, target.id);
+    for (const [blockId, list] of itemUseOf(db, own.curriculum_id, own.id)) {
+      if (!mine.get(blockId)?.used || !theirs.get(blockId)?.used) continue;
+      const other = theirUse.get(blockId) ?? [];
+      list.forEach((item, index) => {
+        if (item.used !== other[index].used) pages.push({ blockId, title: mine.get(blockId).title, path: item.path, setupId: item.setupId, name: pageTitle(db, item), offered: item.offered, own: item.used, line: other[index].used });
+      });
+    }
+  }
+  return { competences, places, blocks, pages };
 }
 
 /**
@@ -723,7 +740,7 @@ export function takeBackLineChange(db, cohort, curriculumId, { confirm = false, 
   const going = [...(own ? [own.id] : []), ...(back ? [copy.id] : [])];
   const competences = onlyHeldBy(db, going);
   if ((own || competences.length > 0) && confirm !== true) {
-    const loss = own ? lossOf(db, own, back && source ? source : copy) : { places: [], blocks: [] };
+    const loss = own ? lossOf(db, own, back && source ? source : copy) : { places: [], blocks: [], pages: [] };
     return { takenBack: false, loses: { ...loss, competences } };
   }
   return inTransaction(db, () => {
@@ -848,7 +865,7 @@ export function withLineChange(db, target, change, by = null, today = viennaToda
           if (chosen && db.prepare("SELECT 1 FROM line WHERE id = ?").get(chosen.line_id)) putRow(db, "class_line", { ...chosen }, { ignore: true });
           return;
         }
-        for (const table of ["line_block", ...(before.line_block_left ? ["line_block_left"] : []), "line_block_competence", "competence_page", "competence_setup"]) db.prepare(`DELETE FROM ${table} WHERE line_id = ?`).run(lineId);
+        for (const table of ["line_block", ...(before.line_block_left ? ["line_block_left"] : []), ...(before.line_item_use ? ["line_item_use"] : []), "line_block_competence", "competence_page", "competence_setup"]) db.prepare(`DELETE FROM ${table} WHERE line_id = ?`).run(lineId);
         const blockThere = db.prepare(`SELECT grade, semester, ${before.line_block_left ? "offered" : "0 AS offered"} FROM curriculum_block WHERE id = ?`);
         const setupThere = db.prepare("SELECT 1 FROM planned_setup WHERE id = ?");
         const legalThere = db.prepare("SELECT 1 FROM legal_competence WHERE id = ?");
@@ -885,6 +902,8 @@ export function withLineChange(db, target, change, by = null, today = viennaToda
         }
         // What the line left out, as far as the block still stands in the school's standard.
         for (const row of before.line_block_left ?? []) if (blockThere.get(row.block_id)?.offered === 0) putRow(db, "line_block_left", row);
+        // The pages it took and left out, as far as their blocks are there: a row of a page a block holds no more counts for nothing.
+        for (const row of before.line_item_use ?? []) if (blockThere.get(row.block_id)) putRow(db, "line_item_use", row);
         for (const row of before.line_block_competence) if (blockThere.get(row.block_id)) putRow(db, "line_block_competence", row);
         for (const row of before.competence_page) putRow(db, "competence_page", row);
         for (const row of before.competence_setup) if (setupThere.get(row.setup_id)) putRow(db, "competence_setup", row);

@@ -37,14 +37,19 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 - ~~No block outside the school's standard~~ Done with `subject-blocks` (2027-01-01): see above.
 - **Nothing holds a line to covering what it leaves out.** A missing KK is told and stays the teacher's to close (cover it by another block, or strike it); no step leads from "fehlt" to the blocks that could take it over.
 - Done (`curriculum-lines`): a KK is entered at a block, in the block's sheet on the board, and the block covers it at once.
+- Within a block the same choice exists for single pages since `block-page-offers` (UC-T4): a line leaves a page of the standard out or takes an offered one, without the block becoming another block.
 
 ## UC-T4: Put slide sets on the blocks
 
 **Today**
 - On the page of the grade every teacher adds pages of the corpus to a block (also text lines, online tests, dividers), moves and removes them, and ticks the KKs each page covers.
+- A page or an online test stands in a block as **part of the standard** or as an **offer** (`block-page-offers`, 2027-01-02). Every teacher adds their own slides to a shared block with "Als Angebot hinzufügen" (another style, a Lernstrecke) and turns an item into an offer or into part of the standard, with Undo. What existed before is part of the standard.
+- **The line chooses.** A line's owner takes an offer ("Nehmen", back with "Zurückgeben") and leaves a page of the standard out ("Weglassen", back with "Wieder verwenden") on the page of the grade; the teacher of the subject in a class does the same for the class, which cuts it loose after a step that says so. An offer added while the page shows one's own line is taken by that line at once. Over MCP: `set_line_pages`, `set_class_pages`.
+- **Only what the line uses counts for a course:** as not planned yet in the lesson log's panel, in the denominator of "held" on the class's board, in the comparison of a takeover, for planned graded work and for the hint to test a slide. A page the line does not use stays in the panel in its block, set apart and worded ("Angebot, nicht genommen", "weggelassen"), and can still be dragged into a lesson; the panel only shows it, the choice is made on the page of the grade.
 
 **Missing**
-- **A block holds offers, but every page in it counts as planned matter.** Decided (2027-01-01): a teacher adds their own slides to a shared block as an offer for everybody (another style, a Lernstrecke), and colleagues need not pull them into their planning. Today nothing tells an offer from what the school expects: every page of a block is listed as not planned yet for every course.
+- ~~A block holds offers, but every page in it counts as planned matter~~ Done with `block-page-offers` (2027-01-02): see above.
+- **A course cannot choose for itself alone** without its class being planned for itself: the choice is the line's (or the class's own copy's). See UC-M3.
 
 ## UC-T5: See what is missing and what still has to be assessed
 
@@ -52,7 +57,7 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 - Curriculum, a grade: pages that are gone, presentations still to assess, GKs whose coverage is derived from the ticks.
 - Board of a class with a key date: per block what was held and what was assessed by that day; per GK a state (held, begun, open, assessed).
 - Gradebook: which KKs each column assesses, and per student the KKs not assessed yet. A course owes the KKs of the blocks its class teaches in its grade, without those the class struck.
-- Lesson log: a warning for a coming lesson that is not prepared; planned graded work that is still missing.
+- Lesson log: a warning for a coming lesson that is not prepared; planned graded work that is still missing. "Not planned yet" counts only the pages and online tests the course's line uses (`block-page-offers`): a colleague's offer nobody took and a page the line leaves out are no debt.
 
 **Missing**
 - **No one list.** "What is missing" is told in four places with four meanings (no material, not planned, not held, not assessed). The teacher's question is one: what do I still have to do in this class in this subject.

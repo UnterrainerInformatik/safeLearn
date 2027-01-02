@@ -12,6 +12,12 @@
  * takes. Its grade and semester are the place it is meant for, and it is
  * ordered among the offered blocks of that semester.
  *
+ * A page or an online test stands in its block as part of the standard or as
+ * an offer (`block-page-offers`, `curriculum_item.offered`): an offer counts
+ * for a course only once the course's line takes it (`itemUseOf` in
+ * `class-curriculum.js`). The items of one page in one block are kept alike:
+ * what the page is there is written to each of them.
+ *
  * Every teacher reads every curriculum and changes what its blocks hold; who
  * may call is decided by the routes and the MCP tools, but for the frame's
  * one rule that sits on the block (`requireBlockChange`): a block of the
@@ -30,7 +36,7 @@ import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
 import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, missingOf, ticksOf } from "./competences.js";
-import { currentClassOf, hasOffered, placesOf } from "./class-curriculum.js";
+import { currentClassOf, hasItemUse, hasOffered, itemUseOf, placesOf, setLineItemUse, useIn } from "./class-curriculum.js";
 import { defaultLineId, effectiveLine, followersOf, getLine, hasLines, layersNamed, linesOf, mayChangeLine, namedOwners } from "./lines.js";
 import { hasGrades } from "./course-scope.js";
 import { giveSubjectColours, subjectFamilies } from "./subject-colours.js";
@@ -144,12 +150,17 @@ function checkedSemester(semester) {
 export function checkedItem(db, item) {
   const kind = item?.kind;
   if (!itemKinds.includes(kind)) throw new InvalidInputError("exam.errors.curriculum.itemKind");
+  // Whether it is an offer in its block (`block-page-offers`): a page's and an online test's to say, undefined when not said.
+  const said = item.offered === undefined || item.offered === null ? undefined : item.offered;
+  if (said !== undefined && (typeof said !== "boolean" || (said && !hasItemUse(db)))) throw new InvalidInputError("exam.errors.pageOffers.offered");
+  if (said === true && kind !== "page" && kind !== "onlinetest") throw new InvalidInputError("exam.errors.pageOffers.kind");
+  const offer = said === undefined ? {} : { offered: said };
   if (kind === "onlinetest") {
     const { template: _none, lengthDays: _neither, ...settings } = item.setup ?? {};
-    return { kind: "text", path: null, text: checkedTestTitle(item.title), online: checkedSettings(db, "onlinetest", { ...settings, ...(item.categoryIds === undefined ? {} : { categoryIds: item.categoryIds }) }) };
+    return { kind: "text", path: null, text: checkedTestTitle(item.title), online: checkedSettings(db, "onlinetest", { ...settings, ...(item.categoryIds === undefined ? {} : { categoryIds: item.categoryIds }) }), ...offer };
   }
   if (kind === "page") {
-    const checked = { kind, path: checkedPage(item.path), text: checkedNote(item.note ?? item.text) };
+    const checked = { kind, path: checkedPage(item.path), text: checkedNote(item.note ?? item.text), ...offer };
     const type = plannedKindOf(checked.path);
     if (item.testRequired !== undefined && item.testRequired !== null) {
       if (typeof item.testRequired !== "boolean") throw new InvalidInputError("exam.errors.slideTests.required");
@@ -196,12 +207,18 @@ function itemRow(db, id) {
  * an online test finds its settings by its title or gets new ones, a page's
  * settings are written when sent. Inside the caller's transaction. Answers
  * the ids.
+ *
+ * An item that says `offered` is written as an offer (`block-page-offers`):
+ * with the row, so that nothing reads it as a change of what the page is.
  */
 function insertItems(db, curriculumId, blockId, position, items) {
-  const insert = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, ?, ?, ?, ?)");
+  const offers = hasItemUse(db);
+  // An online test's settings first: an offer is refused on a text that names none (migration 071).
+  const insert = db.prepare(`INSERT INTO curriculum_item (block_id, position, kind, path, text${offers ? ", setup_id, offered" : ""}) VALUES (?, ?, ?, ?, ?${offers ? ", ?, ?" : ""})`);
   return items.map((item, index) => {
-    const id = Number(insert.run(blockId, position + index, item.kind, item.path, item.text).lastInsertRowid);
-    if (item.online) db.prepare("UPDATE curriculum_item SET setup_id = ? WHERE id = ?").run(onlineTestSetup(db, curriculumId, item.text, item.online), id);
+    const setupId = item.online ? onlineTestSetup(db, curriculumId, item.text, item.online) : null;
+    const id = Number(insert.run(blockId, position + index, item.kind, item.path, item.text, ...(offers ? [setupId, item.offered ? 1 : 0] : [])).lastInsertRowid);
+    if (setupId !== null && !offers) db.prepare("UPDATE curriculum_item SET setup_id = ? WHERE id = ?").run(setupId, id);
     if (item.setup) changeSetup(db, curriculumId, { path: item.path, ...item.setup });
     if (item.testRequired !== undefined) setTestSlide(db, curriculumId, { path: item.path, required: item.testRequired });
     return id;
@@ -225,16 +242,21 @@ function refuseTitleTwice(title, seen, inUse = () => false) {
  * of it: `testRequired`, `questions`, `category` and `expectedCategory`
  * (slide-tests D9).
  */
-function itemView(db, curriculumId, row, ticks = null, slides = () => null, coverable = null) {
+function itemView(db, curriculumId, row, ticks = null, slides = () => null, coverable = null, use = null) {
+  // Whether it is an offer in its block and whether the layer shown uses it (`block-page-offers`, `itemUseOf`).
+  const useFieldsOf = (item) => {
+    const found = use ? useIn(use, row.block_id, item) : null;
+    return found ? { offered: found.offered, used: found.used, ...(found.used ? {} : { reason: found.reason }) } : {};
+  };
   if (row.kind === "page") {
     // `coverable`: what can be ticked on it, the competences its blocks cover in the line shown.
     const competences = ticks ? { competences: ticks.pages.get(row.path) ?? [], coverable: coverable?.pages.get(row.path) ?? [] } : {};
-    return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }), ...slideFields(slides(row.path)), ...competences };
+    return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...useFieldsOf({ path: row.path }), ...plannedFields(db, curriculumId, { path: row.path }), ...slideFields(slides(row.path)), ...competences };
   }
   if (row.kind === "text" && row.setup_id) {
     const { own, derived } = ticks?.setups.get(row.setup_id) ?? { own: [], derived: [] };
     const competences = ticks ? { competences: own, derivedCompetences: derived, coverable: coverable?.setups.get(row.setup_id) ?? [] } : {};
-    return { id: row.id, kind: "onlinetest", title: row.text, text: row.text, setupId: row.setup_id, ...plannedFields(db, curriculumId, { setupId: row.setup_id }), ...competences };
+    return { id: row.id, kind: "onlinetest", title: row.text, text: row.text, setupId: row.setup_id, ...useFieldsOf({ setupId: row.setup_id }), ...plannedFields(db, curriculumId, { setupId: row.setup_id }), ...competences };
   }
   if (row.kind === "text") return { id: row.id, kind: "text", text: row.text };
   return { id: row.id, kind: "divider" };
@@ -341,21 +363,25 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
 /**
  * The competences of `items` no graded work carries (slide-tests D3): no
  * planned graded work, no online test - its own and those of its
- * presentations - and no test slide. Answers their ids as a set.
+ * presentations - and no test slide. Graded work and a test slide on a page
+ * the layer shown does not use (`used: false`, `block-page-offers`) carry
+ * nothing there. Answers their ids as a set.
  */
 export function openCompetences(competences, items) {
-  const assessed = new Set(items.filter((item) => item.graded || item.testRequired).flatMap((item) => [...(item.competences ?? []), ...(item.derivedCompetences ?? [])]));
+  const assessed = new Set(items.filter((item) => item.used !== false && (item.graded || item.testRequired)).flatMap((item) => [...(item.competences ?? []), ...(item.derivedCompetences ?? [])]));
   return new Set(competences.map((competence) => competence.id).filter((id) => !assessed.has(id)));
 }
 
 /**
  * Gives every presentation of `items` that is no test slide its `testHint`:
  * the ids of its competences a test here would assess, since nothing else
- * does (slide-tests D3). Answers `items`.
+ * does (slide-tests D3). A presentation the layer shown does not use carries
+ * none: it is not among the presentations still to assess there
+ * (`block-page-offers`). Answers `items`.
  */
 export function withTestHints(competences, items) {
   const open = openCompetences(competences, items);
-  for (const item of items) if (item.testRequired === false) item.testHint = (item.competences ?? []).filter((id) => open.has(id));
+  for (const item of items) if (item.testRequired === false && item.used !== false) item.testHint = (item.competences ?? []).filter((id) => open.has(id));
   return items;
 }
 
@@ -377,6 +403,10 @@ export function testHintsOf(db, id) {
  * what it `covers` there, and while there are any, its pages and online tests
  * carry the ticks of that line. `legalCompetences` are the regulation's sentences they belong to, in
  * order (`legalCompetencesOf`). A presentation says whether it requires a
+ * page and an online test says whether it is `offered` in its block and
+ * whether the line shown `used`s it, with `reason` (`left`, `notTaken`) when
+ * not (`block-page-offers`); without a line `used` is what the school's
+ * standard uses. A presentation says whether it requires a
  * test and how many questions its question set holds, and one that requires
  * none carries `testHint` while it has competences; `testSlidesWithoutQuestions`
  * counts the test slides without a question set, each page once (slide-tests).
@@ -406,10 +436,11 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
   const coverable = ticks ? coverableOf(db, id, layer) : null;
   const slides = slideReader(db, id);
   const places = placesOf(db, id, layer);
+  const use = itemUseOf(db, id, layer);
   const every = db
     .prepare(`SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${blockOrder(db)}`)
     .all(id)
-    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, ...useFields(places, block, layer !== null), covers: covers.get(block.id) ?? [], items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides, coverable)) }));
+    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, ...useFields(places, block, layer !== null), covers: covers.get(block.id) ?? [], items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides, coverable, use)) }));
   if (ticks) withTestHints(competences, every.flatMap((block) => block.items));
   const blocks = only === null ? every : every.filter((block) => block.grade === only);
   const all = blocks.flatMap((block) => block.items);
@@ -826,24 +857,120 @@ export function setBlockOffered(db, blockId, offered, { confirm = false } = {}) 
   return { changed: true, offered, stops };
 }
 
+// ------------------------------------------------ offers among the pages
+
+/** The page or online test an item row or a checked item names, `{ path, setupId }`, or null for a text and a divider. */
+function pageOf(item) {
+  if (item.kind === "page") return { path: item.path, setupId: null };
+  const setupId = item.setup_id ?? item.setupId ?? null;
+  return item.kind === "text" && setupId !== null ? { path: null, setupId } : null;
+}
+
+/** What each page and online test of block `blockId` is there: a map from `p <path>` or `s <setupId>` to whether it is an offer (`itemUseOf`). */
+function offeredIn(db, curriculumId, blockId) {
+  return new Map((itemUseOf(db, curriculumId).get(blockId) ?? []).map((item) => [item.path !== null ? `p ${item.path}` : `s ${item.setupId}`, item.offered]));
+}
+
+/**
+ * The lines and the classes planned for themselves that use the page or
+ * online test `item` (`{ path }` or `{ setupId }`) of block `blockId`, which
+ * is part of the standard there (`block-page-offers`, design 3): those that
+ * teach the block and do not leave the page out, and so stop counting it
+ * once it is an offer. `{ lines: [{ id, name }], classes: [{ classId, name
+ * }] }` (`layersNamed`); lines of stretches that ended are not among them,
+ * they go on using what they used.
+ */
+export function usersOfItem(db, blockId, item) {
+  const block = blockRow(db, blockId);
+  if (!hasLines(db) || !hasItemUse(db)) return { lines: [], classes: [] };
+  const ids = db
+    .prepare("SELECT id FROM line WHERE curriculum_id = ? AND closed_at IS NULL ORDER BY id")
+    .all(block.curriculum_id)
+    .map((row) => row.id)
+    .filter((lineId) => placesOf(db, block.curriculum_id, lineId).get(blockId)?.used && useIn(itemUseOf(db, block.curriculum_id, lineId), blockId, item)?.used);
+  return layersNamed(db, ids);
+}
+
+/**
+ * Makes the page or online test of item `itemId` an offer in its block
+ * (`offered` true) or part of the standard there (`offered` false)
+ * (`block-page-offers`, "Every teacher adds an offer and changes what an item
+ * is", design 3). Every teacher's, which the caller sees to.
+ *
+ * What a page is holds for the page in that block, so every item of it there
+ * is written. Into the standard a line that took the offer goes on using it,
+ * and every other line uses it from now on; out of the standard a line that
+ * left the page out goes on not using it, and every other line stops. The
+ * triggers of migration 071 see to the lines' rows, and to the lines of
+ * stretches that ended, which go on using what they used. Nothing of the
+ * item's place, note, ticks or setup changes.
+ *
+ * Answers `{ changed, offered, stops }`: `stops` names who used the page
+ * until then when it goes out of the standard (`usersOfItem`), nobody
+ * otherwise. Refused for a text item and a divider.
+ */
+export function setItemOffered(db, itemId, offered) {
+  const item = itemRow(db, itemId);
+  const page = pageOf(item);
+  if (typeof offered !== "boolean" || !hasItemUse(db)) throw new InvalidInputError("exam.errors.pageOffers.offered");
+  if (page === null) throw new InvalidInputError("exam.errors.pageOffers.kind");
+  const block = blockRow(db, item.block_id);
+  const none = { lines: [], classes: [] };
+  const was = offeredIn(db, block.curriculum_id, block.id).get(page.path !== null ? `p ${page.path}` : `s ${page.setupId}`);
+  if (was === offered) return { changed: false, offered, stops: none };
+  const stops = offered ? usersOfItem(db, block.id, page) : none;
+  inTransaction(db, () => {
+    if (page.path !== null) db.prepare("UPDATE curriculum_item SET offered = ? WHERE block_id = ? AND kind = 'page' AND path = ?").run(offered ? 1 : 0, block.id, page.path);
+    else db.prepare("UPDATE curriculum_item SET offered = ? WHERE block_id = ? AND path IS NULL AND setup_id = ?").run(offered ? 1 : 0, block.id, page.setupId);
+  });
+  return { changed: true, offered, stops };
+}
+
 /**
  * Adds items to a block at `position` (the end without one), in their order:
  * several pages of the picker at once, a text, an online test or a divider.
  * All or nothing; an online test whose title the curriculum has is refused.
  * Answers the curriculum.
+ *
+ * With `offered` the pages and online tests among them are added as offers
+ * (`block-page-offers`); an item that says `offered` itself says so for
+ * itself, and without a word an item is part of the standard. A page the
+ * block holds already stays what it is there. With `takeFor`, a line's id,
+ * that line takes the offers added, in the same transaction: the caller sees
+ * to it that the session may change the line and that no class is cut loose
+ * by it (design 6).
  */
-export function addItems(db, blockId, { items, position } = {}) {
+export function addItems(db, blockId, { items, position, offered, takeFor = null } = {}, by = null) {
   const block = blockRow(db, blockId);
   if (!Array.isArray(items) || items.length === 0) throw new InvalidInputError("exam.errors.curriculum.itemKind");
+  if (offered !== undefined && offered !== null && (typeof offered !== "boolean" || (offered && !hasItemUse(db)))) throw new InvalidInputError("exam.errors.pageOffers.offered");
   const seen = new Set();
   const checked = items.map((item) => checkedItem(db, item));
   for (const item of checked) if (item.online) refuseTitleTwice(item.text, seen, (title) => onlineTestInUse(db, block.curriculum_id, title));
   inTransaction(db, () => {
     const ids = db.prepare("SELECT id FROM curriculum_item WHERE block_id = ? ORDER BY position, id").all(blockId).map((row) => row.id);
     const at = checkedPosition(position, ids.length);
-    const added = insertItems(db, block.curriculum_id, blockId, ids.length, checked);
+    // What each is in the block: as the block holds the page already, else as said, for the item or for the call.
+    const there = offeredIn(db, block.curriculum_id, blockId);
+    const taken = [];
+    const written = checked.map((item) => {
+      if (item.kind !== "page" && !item.online) return item;
+      const key = item.kind === "page" ? `p ${item.path}` : null;
+      const is = (key !== null && there.has(key) ? there.get(key) : (item.offered ?? offered ?? false)) === true;
+      if (key !== null && !there.has(key)) there.set(key, is);
+      return { ...item, offered: is };
+    });
+    const added = insertItems(db, block.curriculum_id, blockId, ids.length, written);
     ids.splice(at, 0, ...added);
     writeOrder(db, "curriculum_item", ids);
+    if (takeFor !== null && takeFor !== undefined) {
+      for (const id of added) {
+        const row = itemRow(db, id);
+        const page = pageOf(row);
+        if (page !== null && row.offered === 1 && !taken.some((each) => each.path === page.path && each.setupId === page.setupId)) taken.push(page);
+      }
+      if (taken.length > 0) setLineItemUse(db, takeFor, blockId, taken, true, { username: by?.username ?? null });
+    }
   });
   return getCurriculum(db, block.curriculum_id);
 }
@@ -864,6 +991,11 @@ export function updateItem(db, itemId, { note, text, title, path: newPath } = {}
       copySetup(db, curriculumId, item.path, checked);
       copyTicks(db, curriculumId, item.path, checked);
       copyTestSlide(db, curriculumId, item.path, checked);
+      // What the lines took and left out of the page in this block holds for the page the item names now, unless the block held that one already (`block-page-offers`).
+      if (hasItemUse(db) && !db.prepare("SELECT 1 FROM curriculum_item WHERE block_id = ? AND kind = 'page' AND path = ?").get(item.block_id, checked)) {
+        db.prepare("DELETE FROM line_item_use WHERE block_id = ? AND path = ?").run(item.block_id, checked);
+        db.prepare("INSERT INTO line_item_use (line_id, block_id, path, setup_id, by, at) SELECT line_id, block_id, ?, NULL, by, at FROM line_item_use WHERE block_id = ? AND path = ?").run(checked, item.block_id, item.path);
+      }
       db.prepare("UPDATE curriculum_item SET path = ? WHERE id = ?").run(checked, itemId);
       if (note !== undefined) db.prepare("UPDATE curriculum_item SET text = ? WHERE id = ?").run(checkedNote(note), itemId);
       sweepSetups(db, curriculumId);
@@ -880,7 +1012,16 @@ export function updateItem(db, itemId, { note, text, title, path: newPath } = {}
   return getCurriculum(db, blockRow(db, item.block_id).curriculum_id);
 }
 
-/** Moves an item to `position` of the block `blockId` (its own without one) of the same curriculum. Answers the curriculum. */
+/**
+ * Moves an item to `position` of the block `blockId` (its own without one) of
+ * the same curriculum. Answers the curriculum.
+ *
+ * Into another block a page or an online test stays what it is - an offer or
+ * part of the standard - and what the lines take and leave out of it goes
+ * with it (`block-page-offers`, design 2), unless the old block still holds
+ * the page in another item. A block that holds the page already keeps what
+ * the page is there and what its lines chose.
+ */
 export function moveItem(db, itemId, { blockId, position } = {}) {
   const item = itemRow(db, itemId);
   const from = blockRow(db, item.block_id);
@@ -889,6 +1030,24 @@ export function moveItem(db, itemId, { blockId, position } = {}) {
   inTransaction(db, () => {
     const ids = db.prepare("SELECT id FROM curriculum_item WHERE block_id = ? AND id <> ? ORDER BY position, id").all(to.id, itemId).map((row) => row.id);
     const at = checkedPosition(position, ids.length);
+    const page = to.id !== from.id && hasItemUse(db) ? pageOf(item) : null;
+    if (page !== null) {
+      const key = page.path !== null ? `p ${page.path}` : `s ${page.setupId}`;
+      const there = offeredIn(db, to.curriculum_id, to.id);
+      const match = page.path !== null ? ["path = ?", page.path] : ["setup_id = ?", page.setupId];
+      if (there.has(key)) {
+        // In one statement with the block: no change of what the page is there (migration 071).
+        db.prepare("UPDATE curriculum_item SET block_id = ?, offered = ? WHERE id = ?").run(to.id, there.get(key) ? 1 : 0, itemId);
+      } else {
+        db.prepare("UPDATE curriculum_item SET block_id = ? WHERE id = ?").run(to.id, itemId);
+        const stays = db.prepare(`SELECT 1 FROM curriculum_item WHERE block_id = ? AND ${page.path !== null ? "kind = 'page' AND path = ?" : "path IS NULL AND setup_id = ?"}`).get(from.id, match[1]);
+        if (!stays) {
+          // Rows left from a time the new block held the page give way to those that come with it.
+          db.prepare(`DELETE FROM line_item_use WHERE block_id = ? AND ${match[0]}`).run(to.id, match[1]);
+          db.prepare(`UPDATE line_item_use SET block_id = ? WHERE block_id = ? AND ${match[0]}`).run(to.id, from.id, match[1]);
+        }
+      }
+    }
     db.prepare("UPDATE curriculum_item SET block_id = ? WHERE id = ?").run(to.id, itemId);
     ids.splice(at, 0, itemId);
     writeOrder(db, "curriculum_item", ids);
@@ -962,6 +1121,14 @@ export function curriculumOfItem(db, itemId) {
  * those of the school's standard and the offered ones each for themselves.
  * An offered block that is sent no more and that a line or a class takes is
  * refused, with a problem that names them.
+ *
+ * Each page and online test may say `offered` (`block-page-offers`): left
+ * out, a page of a block the curriculum holds already stays what it is
+ * there, and a new one is part of the standard. Every teacher's to say. A
+ * page sent twice in one block is an offer only when each of its items is
+ * one. What a line takes and leaves out of a page its block still holds
+ * stays; the choices for a page a block holds no more stay stored and count
+ * for nothing.
  *
  * With `frame: false` the write is one of a session that may not change the
  * frame (`curriculum`, class-curriculum design 6, subject-blocks design 7):
@@ -1078,6 +1245,21 @@ export function setCurriculum(db, { curriculumId = null, name, fullName, blocks,
     const insertBlock = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, ?, ?, ?, ?)");
     const reuseBlock = db.prepare("UPDATE curriculum_block SET grade = ?, semester = ?, position = ?, title = ? WHERE id = ?");
     const setOffered = offers ? db.prepare("UPDATE curriculum_block SET offered = ? WHERE id = ?") : null;
+    const pageOffers = hasItemUse(db);
+    // An online test is known by its title: its settings, and so its key, are those the curriculum holds under that title.
+    const testId = db.prepare("SELECT id FROM planned_setup WHERE curriculum_id = ? AND kind = 'onlinetest' AND title = ?");
+    const keyOf = (item) => (item.kind === "page" ? `p ${item.path}` : item.online ? ((id) => (id === undefined ? `s new ${item.text.toLowerCase()}` : `s ${id}`))(hasPlanned(db) ? testId.get(target, item.text)?.id : undefined) : null);
+    // The items of a block as they are written: each page and online test an offer or not - as said, else as the block holds it (`was`), else part of the standard -, and a page that stands there twice an offer only when each of its items is one.
+    const itemsAs = (items, was) => {
+      const said = new Map();
+      for (const item of items) {
+        const key = keyOf(item);
+        if (key === null) continue;
+        const own = item.offered ?? was.get(key) ?? false;
+        said.set(key, (said.get(key) ?? true) && own);
+      }
+      return items.map((item) => (keyOf(item) === null ? item : { ...item, offered: said.get(keyOf(item)) }));
+    };
     for (const block of plan) {
       const place = `${block.grade} ${block.semester} ${block.offered}`;
       const position = positions.get(place) ?? 0;
@@ -1085,14 +1267,27 @@ export function setCurriculum(db, { curriculumId = null, name, fullName, blocks,
       if (block.known === null) {
         const blockId = Number(insertBlock.run(target, block.grade, block.semester, position, block.title).lastInsertRowid);
         if (block.offered) setOffered.run(1, blockId);
-        insertItems(db, target, blockId, 0, block.items);
+        insertItems(db, target, blockId, 0, itemsAs(block.items, new Map()));
         continue;
       }
       // Into or out of the standard first: the triggers of migration 069 then read the place the block is meant for.
       if ((block.known.offered === 1) !== block.offered) setOffered.run(block.offered ? 1 : 0, block.known.id);
       reuseBlock.run(block.grade, block.semester, position, block.title, block.known.id);
+      // What each page is in the block, before and after: a page that changes is changed in place first, so that the lines' rows are read the other way round once (migration 071).
+      const was = pageOffers ? offeredIn(db, target, block.known.id) : new Map();
+      const items = itemsAs(block.items, was);
+      if (pageOffers) {
+        const told = new Set();
+        for (const item of items) {
+          const key = keyOf(item);
+          if (key === null || told.has(key) || !was.has(key) || was.get(key) === item.offered) continue;
+          told.add(key);
+          if (item.kind === "page") db.prepare("UPDATE curriculum_item SET offered = ? WHERE block_id = ? AND kind = 'page' AND path = ?").run(item.offered ? 1 : 0, block.known.id, item.path);
+          else db.prepare("UPDATE curriculum_item SET offered = ? WHERE block_id = ? AND path IS NULL AND setup_id = ?").run(item.offered ? 1 : 0, block.known.id, Number(key.slice(2)));
+        }
+      }
       db.prepare("DELETE FROM curriculum_item WHERE block_id = ?").run(block.known.id);
-      insertItems(db, target, block.known.id, 0, block.items);
+      insertItems(db, target, block.known.id, 0, items);
     }
     // What was not sent goes last: a new block never gets the id of one that went.
     for (const row of removed) db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(row.id);

@@ -25,6 +25,7 @@
 import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, programmeOfClass, rosterOf, validDate, viennaToday } from "./classes.js";
 import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
+import { pageTitle } from "./class-curriculum.js";
 import { courseScope, movedInOf, movedOf, unusedOf } from "./course-scope.js";
 import { addDays } from "./holidays.js";
 import { entryCategory, semesterOf } from "./grading.js";
@@ -844,6 +845,9 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     // The blocks of the curriculum the class does not use (`subject-blocks`): one of the school's standard its line leaves out (`left`), an offered one it
     // does not take (`notTaken`). The panel does not list them among the blocks of the course, and nothing of them counts as not planned yet.
     unused: unusedOf(db, course),
+    // The pages and online tests of the course's blocks its line does not use (`block-page-offers`): an offer it does not take (`notTaken`), a page of
+    // the standard it leaves out (`left`). The panel shows them in their blocks, set apart and named, and counts none of them as not planned yet.
+    unusedItems: courseScope(db, course).unusedItems,
     classBoard: programmeOfClass(db, course.className) ? { classId: course.classId, href: `/exam/classes/${course.classId}/curriculum` } : null,
     course: { id: course.id, subject: course.subject, classId: course.classId, className: course.className },
     year: { id: year.id, name: year.name, startsOn: year.startsOn, summerStartsOn: year.summerStartsOn, endsOn: year.endsOn, closed: year.closed },
@@ -1984,7 +1988,10 @@ export function createFromPanel(db, course, periods, { date, period, position, i
     const block = scope.places.get(row.block_id);
     // A block the class does not use gives no graded work (`subject-blocks`): the line or the class takes it or teaches it again first.
     if (block && !block.used) throw new ConflictError("exam.errors.subjectBlocks.notUsed", { title: block.title });
-    throw new ConflictError("exam.errors.classCurriculum.otherGrade", { title: block.title, grade: block.grade });
+    if (!scope.blockIds.has(row.block_id)) throw new ConflictError("exam.errors.classCurriculum.otherGrade", { title: block.title, grade: block.grade });
+    // A page or an online test the course's line does not use gives no graded work either (`block-page-offers`): the line or the class takes it, or uses it again, first.
+    const unused = scope.otherBlock({ path: row.path, setupId: row.setup_id ?? null });
+    if (unused?.unusedItem) throw new ConflictError(unused.reason === "left" ? "exam.errors.pageOffers.left" : "exam.errors.pageOffers.notTaken", { page: pageTitle(db, { path: row.path, setupId: row.setup_id ?? null }), title: unused.title });
   }
   const item = { kind, path: row.path, setupId: row.setup_id ?? null, title: row.text, itemId: row.id };
   const place = Number.isInteger(position) ? position : lesson.rows.length;

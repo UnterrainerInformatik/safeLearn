@@ -55,6 +55,9 @@ const offName = (by) => (by ? entryName(by, t) : null) || t("exam.plan.cancelled
 
 const keyOf = (date, period) => `${date}|${period}`;
 
+/** What names a page (`path`) or an online test (`setupId`) among what a line does not use (`block-page-offers`). */
+const unusedKey = (item) => (item.path ? `p|${item.path}` : `s|${item.setupId}`);
+
 /**
  * The days a past lesson counts its entries not checked off, today included
  * (planning-quiet-editing D4): the server's `checkOffDays` in `exam/plan.js`,
@@ -1436,6 +1439,15 @@ class PlanView extends ExamElement {
     if (!block || this.student) return null;
     // A block the class does not use at all (`subject-blocks`) says that, not a grade.
     if (block.used === false) return this.unusedBlockLine({ unusedBlock: block });
+    // A page the class's line does not use in a block the class teaches (`block-page-offers`) says that, and leads to where it is taken.
+    if (block.unusedItem) {
+      return h(
+        "span",
+        { class: "sl-exam-plan-other-block is-unused-item", "data-unused": block.reason === "left" ? "left" : "notTaken" },
+        h("span", { class: "sl-exam-plan-other-block-words" }, block.reason === "left" ? t("exam.pageOffers.panelEntryLeft", { title: block.title }) : t("exam.pageOffers.panelEntryNotTaken", { title: block.title })),
+        this.gradePageLink()
+      );
+    }
     return h(
       "span",
       { class: "sl-exam-plan-other-block" },
@@ -2056,7 +2068,63 @@ class PlanView extends ExamElement {
    */
   unplannedIn(block) {
     const whole = this.earlierIn(block).state === "all";
-    return block.items.filter((item) => item.kind !== "divider" && !this.uses.has(item.id) && !this.isEarlier(item) && !(whole && item.kind === "text"));
+    return block.items.filter((item) => item.kind !== "divider" && !this.uses.has(item.id) && !this.isEarlier(item) && !(whole && item.kind === "text") && !this.unusedOf(item, block));
+  }
+
+  // ------------------------------------------- what the line does not use (`block-page-offers`)
+
+  /**
+   * Why `item` of `block` does not count for this panel, or null for one that
+   * counts: `notTaken` for an offer the course's line does not take, `left`
+   * for a page of the standard it leaves out. Read from the lesson log's
+   * `unusedItems`, which follow the line of the course's class - the
+   * curriculum's own `used` speaks of its default line, which need not be
+   * that one. Such an item stays in its block and can be placed; it is not
+   * told as not planned yet and is no part of "done earlier as a whole".
+   */
+  unusedOf(item, block) {
+    if (item.kind !== "page" && item.kind !== "onlinetest") return null;
+    if (this.unusedFor !== this.plan) {
+      this.unusedFor = this.plan;
+      // By block and page; the server names a page that no block of the course uses once, under its first block, so the page alone answers for the others.
+      this.unusedByKey = new Map();
+      for (const each of this.plan?.unusedItems ?? []) {
+        const reason = each.reason === "left" ? "left" : "notTaken";
+        this.unusedByKey.set(`${each.blockId}|${unusedKey(each)}`, reason);
+        if (!this.unusedByKey.has(unusedKey(each))) this.unusedByKey.set(unusedKey(each), reason);
+      }
+    }
+    return this.unusedByKey.get(`${block.id}|${unusedKey(item)}`) ?? this.unusedByKey.get(unusedKey(item)) ?? null;
+  }
+
+  /** The words for `reason` (`unusedOf`), those of the class's board: "Angebot, nicht genommen", "weggelassen", and "Angebot" beside a lesson plan. */
+  unusedWords(reason) {
+    if (reason === "left") return t("exam.board.leftOut");
+    return reason === "offer" ? t("exam.board.offer") : `${t("exam.board.offer")}, ${t("exam.board.notTaken")}`;
+  }
+
+  /** The items of the blocks shown that do not count (`unusedOf`). */
+  get unusedShown() {
+    return this.shownBlocks.flatMap((block) => block.items.filter((item) => this.unusedOf(item, block)));
+  }
+
+  /**
+   * The way to the page of the grade, where a line takes an offer and leaves
+   * a page out: opened with the course in the bar, that page shows the line
+   * of the course's class. The panel itself has no control for it - a click
+   * in one class's lesson log would cut the class loose from its line
+   * (block-page-offers D7). Null for a student and without a curriculum.
+   */
+  gradePageLink() {
+    if (this.student || !this.curriculum) return null;
+    const grade = this.panelGrade;
+    return h("a", { class: "sl-exam-plan-board-link sl-exam-plan-grade-link", href: this.curriculumHref }, grade === null ? t("exam.pageOffers.panelToCurriculum") : t("exam.pageOffers.panelToGrade", { grade }));
+  }
+
+  /** One quiet line under the panel's head while a block shown holds what does not count: what that means, and where it is changed. */
+  unusedHint() {
+    if (this.unusedShown.length === 0) return null;
+    return h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint sl-exam-plan-unused-hint" }, t("exam.pageOffers.panelHint"), " ", this.gradePageLink());
   }
 
   // ---------------------------------------------------------- done earlier
@@ -2074,9 +2142,12 @@ class PlanView extends ExamElement {
     return item.kind === "onlinetest" && marked.onlineTests.some((each) => each.setupId === item.setupId);
   }
 
-  /** What of `block` is done earlier (D2): `{ items, done, state }`, its pages and online tests, how many of them are marked, and `all`, `some` or `none`. */
+  /**
+   * What of `block` is done earlier (D2): `{ items, done, state }`, its pages and online tests, how many of them are marked, and `all`, `some` or `none`.
+   * Only what the course's line uses is asked (`block-page-offers`): an offer not taken keeps no block from being done as a whole.
+   */
   earlierIn(block) {
-    const items = block.items.filter((item) => item.kind === "page" || item.kind === "onlinetest");
+    const items = block.items.filter((item) => (item.kind === "page" || item.kind === "onlinetest") && !this.unusedOf(item, block));
     const done = items.filter((item) => this.isEarlier(item)).length;
     return { items, done, state: done === 0 ? "none" : done === items.length ? "all" : "some" };
   }
@@ -2327,6 +2398,7 @@ class PlanView extends ExamElement {
     return [
       h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: this.curriculumHref }, this.curriculum.name), grade === null ? null : [" ", h("span", { class: "sl-exam-plan-panel-grade" }, t("exam.grades.grade", { grade }))]),
       h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")),
+      this.unusedHint(),
       this.unplannedLine(missing, narrowed),
       semesters.filter(Boolean),
       this.otherGrades(),
@@ -2336,7 +2408,8 @@ class PlanView extends ExamElement {
 
   /** How many items are not planned yet, with "Show only these"; or that everything is. Null for a curriculum without an item. */
   unplannedLine(missing, narrowed) {
-    if (missing === 0) return this.shownBlocks.some((block) => block.items.some((item) => item.kind !== "divider")) ? h("p", { class: "sl-exam-plan-unplanned is-complete" }, t("exam.plan.allPlanned")) : null;
+    // "Everything is planned" speaks of what counts: a panel that holds nothing but offers not taken says nothing.
+    if (missing === 0) return this.shownBlocks.some((block) => block.items.some((item) => item.kind !== "divider" && !this.unusedOf(item, block))) ? h("p", { class: "sl-exam-plan-unplanned is-complete" }, t("exam.plan.allPlanned")) : null;
     const narrow = () => {
       this.unplannedOnly = !narrowed;
       const scroll = this.scrollState();
@@ -2382,9 +2455,12 @@ class PlanView extends ExamElement {
     const mark = this.settingsIcon(item, `panel-planned-${item.id}`);
     // Done earlier (course-done-earlier D2): said in words beside the name; a text follows its block.
     const earlier = this.isEarlier(item) || (item.kind === "text" && this.earlierIn(block).state === "all");
+    // Not used by the course's line (`block-page-offers`): set apart and said in words, still a brick to drag.
+    const unused = this.unusedOf(item, block);
+    const said = [t("exam.plan.itemUses", { label: name, count }), unused ? this.unusedWords(unused) : null, earlier ? t("exam.doneEarlier.item") : null].filter(Boolean).join(", ");
     const li = h(
       "li",
-      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${earlier ? " is-earlier" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id), "data-earlier": earlier ? "true" : null },
+      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${earlier ? " is-earlier" : ""}${unused ? " is-unused" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id), "data-earlier": earlier ? "true" : null, "data-unused": unused },
       h(
         "button",
         {
@@ -2396,7 +2472,7 @@ class PlanView extends ExamElement {
           "data-focus": `panel-item-${item.id}`,
           // A dead page is not planned anew; where it stands is still told.
           "data-draggable": item.dead ? null : "true",
-          "aria-label": earlier ? `${t("exam.plan.itemUses", { label: name, count })}, ${t("exam.doneEarlier.item")}` : t("exam.plan.itemUses", { label: name, count }),
+          "aria-label": said,
           "aria-expanded": open ? "true" : "false",
           "aria-controls": open ? list : null,
           onClick: () => this.unfold(open ? null : item.id),
@@ -2406,6 +2482,7 @@ class PlanView extends ExamElement {
         h("span", { class: "sl-exam-plan-panel-label" }, label),
         item.note ? h("span", { class: "sl-exam-plan-panel-note" }, ` – ${item.note}`) : null,
         count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null,
+        unused ? h("span", { class: "sl-exam-plan-unused-words" }, this.unusedWords(unused)) : null,
         earlier ? h("span", { class: "sl-exam-plan-earlier" }, icon("history"), t("exam.doneEarlier.item")) : null
       ),
       mark,
@@ -2422,7 +2499,9 @@ class PlanView extends ExamElement {
 
   /** What a click on an item unfolds: "Add to the chosen lesson", then the lessons that hold it, each leading there. */
   usesList(item, name, uses, id, label = name) {
-    const markable = this.marksEarlier && (item.kind === "page" || item.kind === "onlinetest");
+    // What the line does not use needs no "Done earlier"; a mark it carries from before can still be taken away.
+    const block = this.curriculum.blocks.find((each) => each.items.includes(item));
+    const markable = this.marksEarlier && (item.kind === "page" || item.kind === "onlinetest") && (this.isEarlier(item) || !(block && this.unusedOf(item, block)));
     const focus = `panel-earlier-${item.id}`;
     return h(
       "div",
@@ -2484,6 +2563,18 @@ class PlanView extends ExamElement {
     return [h("p", {}, t("exam.plan.noCurriculum")), h("label", {}, t("exam.plan.chooseCurriculum"), " ", select)];
   }
 
+  /**
+   * Whether placing `item` creates graded work: a homework, a test, an online
+   * test - but not one the course's line does not use (`block-page-offers`),
+   * which is placed as an entry like any page and creates nothing; the
+   * server refuses graded work from it.
+   */
+  createsGraded(item) {
+    if (!item?.graded) return false;
+    const block = this.curriculum.blocks.find((each) => each.items.includes(item));
+    return !(block && this.unusedOf(item, block));
+  }
+
   /** "Add to the chosen lesson": the item as its last entry, and the choice on to the next empty lesson. */
   async addItem(item) {
     const lesson = this.chosen && this.lessons.get(this.chosen);
@@ -2493,7 +2584,7 @@ class PlanView extends ExamElement {
     }
     const at = this.chosen;
     const focusKey = this.focusAfterPlanning(item) ?? `panel-add-${item.id}`;
-    const answer = await this.change(item.graded ? "/plan/planned" : "/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: item.id }, { focusKey });
+    const answer = await this.change(this.createsGraded(item) ? "/plan/planned" : "/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: item.id }, { focusKey });
     const next = answer ? this.nextEmptyAfter(at) : null;
     // Narrowed to what changed, the choice stays where a hidden lesson would be next.
     if (next && !this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(next)}"]`)?.closest("tr").hidden) this.choose(next, false);
@@ -2508,7 +2599,7 @@ class PlanView extends ExamElement {
     const lesson = this.lessons.get(key);
     const item = this.curriculum.blocks.flatMap((block) => block.items).find((each) => each.id === id);
     const beside = this.focusAfterPlanning(item);
-    if (item?.graded) return this.change("/plan/planned", "POST", { date: lesson.date, period: lesson.period, itemId: id, position }, { focusKey: (answer) => beside ?? (answer.entry ? `brick-${answer.entry.id}` : `cell-${key}`), after: () => (this.chosen = key) });
+    if (this.createsGraded(item)) return this.change("/plan/planned", "POST", { date: lesson.date, period: lesson.period, itemId: id, position }, { focusKey: (answer) => beside ?? (answer.entry ? `brick-${answer.entry.id}` : `cell-${key}`), after: () => (this.chosen = key) });
     return this.change("/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: id, position }, { focusKey: (answer) => beside ?? `brick-${answer.id}`, after: () => (this.chosen = key) });
   }
 
@@ -2752,6 +2843,20 @@ class ForecastView extends PlanView {
   /** An entry may name an item of any grade: the other grades' items are bricks to drag. */
   get plansOtherGrades() {
     return true;
+  }
+
+  /**
+   * A lesson plan belongs to no line and counts the pages and online tests
+   * that are part of the standard (`block-page-offers`): an offer is shown as
+   * one, set apart, is not told as not planned, and can be placed all the same.
+   */
+  unusedOf(item) {
+    return (item.kind === "page" || item.kind === "onlinetest") && item.offered === true ? "offer" : null;
+  }
+
+  /** Beside a lesson plan the line says that offers do not count; nothing is taken or left out for a lesson plan. */
+  unusedHint() {
+    return this.unusedShown.length === 0 ? null : h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint sl-exam-plan-unused-hint" }, t("exam.pageOffers.panelPlanHint"));
   }
 
   entryPath(entry) {

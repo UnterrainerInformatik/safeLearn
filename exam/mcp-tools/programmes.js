@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { boardClass, boardOf } from "../class-board.js";
 import { blockOf } from "../curriculum.js";
-import { needsOf, needStates, placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse } from "../class-curriculum.js";
+import { itemUseOf, needsOf, needStates, pageTitle, placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, setLineItemUse } from "../class-curriculum.js";
 import { missingOf } from "../competences.js";
 import { ForbiddenError, InvalidInputError, NotFoundError, viennaToday } from "../classes.js";
 import { curriculumOfBlock } from "../curriculum.js";
@@ -83,6 +83,28 @@ const useText =
   "`use: true` teaches a block left out again, where the layer had it. Neither removes anything: the block's items, what it covers in the layer, the ticks, held lessons and assessments stay. " +
   "The answer says `used`, whether the layer then teaches the block, `missing`, the competences no used block covers because of this block (`label`, `name`, and `blocks` with `reason` `left` or `notTaken`), and `openNeeds`, the needs it leaves open: a block the layer uses that needs one it does not use. Being missing refuses nothing.";
 
+const pageItemsArg = z
+  .array(
+    z.object({
+      path: z.string().optional().describe("A page of the block by its corpus path, as get_curriculum reads it."),
+      setupId: z.number().int().positive().optional().describe("Instead of `path`: an online test of the block by its `setupId`, from get_curriculum."),
+    })
+  )
+  .min(1)
+  .max(200)
+  .describe("The pages ({ path }) and online tests ({ setupId }) of the block the call is about, 1 to 200. One the block does not hold refuses the whole call.");
+const pageUseArg = z
+  .boolean()
+  .describe("true: the layer takes each offer named and uses each page of the standard it left out again. false: it gives each offer back and leaves each page of the standard out. Nothing is removed either way.");
+
+const pagesText =
+  "Within a block, a page and an online test are part of the standard or an offer (German Angebot; `offered` in get_curriculum). Every teacher may add an offer to a block (set_curriculum, `offered: true` on the item), and an offer counts for a course only once the line its class follows takes it. " +
+  "With `use: true` the layer takes the offers among `items` and uses the pages of the standard it had left out again; with `use: false` it gives offers back and leaves pages of the standard out (German weglassen). " +
+  "A page the layer does not use counts for nothing in its courses: it is not told as not planned yet, is no part of what a block is held by (get_class_curriculum `held`, compare_class_line), creates no graded work and asks for no test of a test slide; the lesson log still shows it, named, and it can be written into a lesson. " +
+  "Nothing is removed by it: the item, its note, its ticks, its setup, held lessons, gradebook columns and results stay, and the block covers what it covered. " +
+  "All or nothing: a page or an online test the block does not hold stores nothing, and the refusal names it. " +
+  "Answers `block` (`id`, `title`) and `items`, each item sent with `path` or `setupId`, `name`, `offered`, `used` - whether the layer then uses it - and `reason` (null when used, `left` or `notTaken`).";
+
 /** A class's stretches in a subject as the tools answer them: `from` and `until` as days or null, the line's id and name or `own` for the class's own planning, the line a copy was made from, and for a stretch that ended `ended` with `copiedAt`, the day its copy was made. */
 const historyView = (history) =>
   history.map(({ from, until, lineId, name, own, copiedFrom, closed, closedAt }) => ({ from, until, lineId, name, own, copiedFrom: copiedFrom ?? null, ended: closed, ...(closed ? { copiedAt: closedAt } : {}) }));
@@ -134,6 +156,23 @@ export function programmeTools(db, { tool, seen, directory }) {
       missing: block.used ? [] : missingViews(missingOf(db, curriculumId, lineId).filter((each) => each.blocks.some((unused) => unused.id === blockId))),
       openNeeds: open.map((need) => ({ block: side(need.blockId), needs: side(need.needsId), reason: need.reason })),
     };
+  };
+  /** The pages and online tests of a block as the tools answer them: `path` or `setupId`, `name`, whether it is an offer there, whether the layer uses it, and why not. */
+  const pageViews = (list) => list.map(({ path, setupId, offered, used, reason }) => ({ path, setupId, name: pageTitle(db, { path, setupId }), offered, used, reason }));
+  /** A subject's blocks with `pages`, what layer `lineId` uses of each (`block-page-offers`, `itemUseOf`); a block an earlier line of the class draws is read in that line. */
+  const withPages = (curriculumId, lineId) => {
+    const read = new Map();
+    const useOf = (layer) => {
+      if (!read.has(layer)) read.set(layer, itemUseOf(db, curriculumId, layer));
+      return read.get(layer);
+    };
+    return (block, ofLine = null) => ({ ...block, pages: pageViews(useOf(ofLine?.lineId ?? lineId ?? null).get(block.id) ?? []) });
+  };
+  /** Takes or leaves pages of a block in the layer a tool names, and what the layer then uses of them. */
+  const writePages = async (req, layer, blockId, items, use) => {
+    const curriculumId = curriculumOfBlock(db, blockId);
+    const written = await address.write(req, { ...layer, curriculumId }, (lineId) => setLineItemUse(db, lineId, blockId, items, use, { username: identityOf(req) }), { blockId });
+    return { written, told: { block: { id: blockId, title: blockOf(db, blockId).title }, items: pageViews(written.answer) } };
   };
   return [
     tool({
@@ -210,6 +249,8 @@ export function programmeTools(db, { tool, seen, directory }) {
         "For a class, each block carries `held` (`done` of `total` pages and online tests the class's lesson logs hold as held by `date`, in any of its school years, and `state`: `all`, `some`, `none`, `open` once the block's semester is over for the class, `empty`) " +
         "and `assessed` (the same for the competences it covers, by gradebook columns dated up to `date`; null for a block that covers none); `years` names the class's school year of each grade (`25/26`). " +
         "With `curriculumId` the answer also holds that subject's `legalCompetences` and `competences` as the layer shown has them: each competence with `label`, `name` and `blocks`, the ids of the blocks that cover it; for a class planned for itself `changed` with `lineName`, the wording of the line its copy was made from, when the copy words it differently, and `own` for one only the class holds. " +
+        "With `curriculumId` each block of that subject also carries `pages`, its pages and online tests in order as the layer shown has them (`block-page-offers`): `path` or `setupId`, `name`, `offered` (true: an offer in that block, German Angebot), `used`, whether the layer counts it - a page of the standard it does not leave out, an offer it takes -, and `reason` (null when used, `left`: left out, `notTaken`: an offer not taken); on the school's standard `used` is what is part of the standard. " +
+        "`held` counts the pages and online tests the layer uses and no other: an offer nobody took and a page left out stand on neither side of `done` of `total`. A line or a class takes and leaves pages with set_line_pages and set_class_pages. " +
         "With `curriculumId` the answer also holds `missing`: the competences of the layer shown that no block it uses covers, each with `label`, `name` and `blocks`, the blocks that cover it there and are not used, each with `reason`. " +
         "The school's standard holds no competences: there `competences` is empty, and `defaultLineId` names the line to read instead. " +
         "`may` says what you can change: `school` (the school's standard and the needs, an admin's) and `subjects`, the curricula you change in the layer shown. " +
@@ -234,17 +275,23 @@ export function programmeTools(db, { tool, seen, directory }) {
         return {
           ...rest,
           shown: shown.kind === "class" ? { kind: "class", classId: shown.classId, name: shown.name, grade: shown.grade, years: shown.years.map(({ grade, name, yearId, closed }) => ({ grade, name, held: yearId !== null, closed })) } : shown,
-          subjects: subjects.map(({ blocks, left, offers, missing, legalCompetences, competences, family: _family, lines, follows, proposed, lineId: _layer, mine: _mine, past = [], pastCompetences: _pastCompetences, pastColumns, changes, open, ...subject }) => ({
-            ...subject,
-            lines: lines.map(lineName),
-            ...(follows ? { follows: followsView(follows), proposed: proposed.map(lineName) } : {}),
-            // A class that changed its line from a day on (`line-takeover`): the semesters earlier lines draw, the marks of the changes and what is open from the takeover.
-            ...(pastColumns ? { earlierSemesters: pastColumns.map(({ grade, semester, name, own, until }) => ({ grade, semester, label: semesterLabel({ grade, semester }), line: name, own, until })), changes, open: open.map((block) => ({ ...block, label: semesterLabel(block) })) } : {}),
-            blocks: [...past.filter((block) => block.used).map((block) => pastView(block, shown)), ...blocks.map((block) => blockView(block, shown))],
-            left: [...past.filter((block) => !block.used).map((block) => pastView(block, shown)), ...left.map((block) => blockView(block, shown))],
-            offers: offers.map((block) => blockView(block, shown)),
-            ...(subject.curriculumId === curriculumId ? { legalCompetences: competenceViews(legalCompetences), competences: competenceViews(competences), missing: missingViews(missing) } : {}),
-          })),
+          subjects: subjects.map(({ blocks: usedBlocks, left: leftBlocks, offers: offeredBlocks, missing, legalCompetences, competences, family: _family, lines, follows, proposed, lineId: layer, mine: _mine, past: pastBlocks = [], pastCompetences: _pastCompetences, pastColumns, changes, open, ...subject }) => {
+            // The subject asked for says of each block what the layer uses of its pages (`block-page-offers`).
+            const paged = subject.curriculumId === curriculumId ? withPages(curriculumId, layer) : (block) => block;
+            const [blocks, left, offers] = [usedBlocks, leftBlocks, offeredBlocks].map((list) => list.map((block) => paged(block)));
+            const past = pastBlocks.map((block) => paged(block, block.ofLine));
+            return {
+              ...subject,
+              lines: lines.map(lineName),
+              ...(follows ? { follows: followsView(follows), proposed: proposed.map(lineName) } : {}),
+              // A class that changed its line from a day on (`line-takeover`): the semesters earlier lines draw, the marks of the changes and what is open from the takeover.
+              ...(pastColumns ? { earlierSemesters: pastColumns.map(({ grade, semester, name, own, until }) => ({ grade, semester, label: semesterLabel({ grade, semester }), line: name, own, until })), changes, open: open.map((block) => ({ ...block, label: semesterLabel(block) })) } : {}),
+              blocks: [...past.filter((block) => block.used).map((block) => pastView(block, shown)), ...blocks.map((block) => blockView(block, shown))],
+              left: [...past.filter((block) => !block.used).map((block) => pastView(block, shown)), ...left.map((block) => blockView(block, shown))],
+              offers: offers.map((block) => blockView(block, shown)),
+              ...(subject.curriculumId === curriculumId ? { legalCompetences: competenceViews(legalCompetences), competences: competenceViews(competences), missing: missingViews(missing) } : {}),
+            };
+          }),
           needs: needViews(board, board.needs),
           beforeNeeds: needViews(board, states.before),
           sameSemester: needViews(board, states.same),
@@ -291,6 +338,35 @@ export function programmeTools(db, { tool, seen, directory }) {
       },
     }),
     tool({
+      name: "set_class_pages",
+      title: "Take and leave pages of a block for a class",
+      description:
+        "Changes the planning of one class - not the school's standard, no line and no other class: says which pages and online tests of one block of a subject of the class's programme that class uses, over all its school years. " +
+        "A class that still follows a line (German Vorlage) is cut loose by the call: it gets its own copy of what it followed and follows that line no more, also for a single page; the answer says so in `cutLoose`, with the line it followed. Tell the teacher that before the call; to change what every class that follows sees, call set_line_pages instead. " +
+        `${pagesText} ` +
+        "Yours to call as an admin, or as a teacher who sees the class and whom the timetable of the class's current school year names in a lesson of that subject; refused otherwise. Also answers `cutLoose`. Ask the teacher before you call it.",
+      inputSchema: { classId: id("class"), blockId: id("block"), items: pageItemsArg, use: pageUseArg },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ classId, blockId, items, use }, req) => {
+        const { written, told } = await writePages(req, { classId }, blockId, items, use);
+        return { ...told, cutLoose: written.cutLoose };
+      },
+    }),
+    tool({
+      name: "set_line_pages",
+      title: "Take and leave pages of a block for a line",
+      description:
+        "Changes one line (German Vorlage) - not the school's standard and no other line: says which pages and online tests of one block of the line's curriculum the line uses. It holds at once for every class that follows the line; a class planned for itself is untouched. " +
+        `${pagesText} ` +
+        "Yours to call as an owner of the line or as an admin; refused otherwise, naming the owners, and for the line of a stretch that has ended. Also answers `line`. Ask the teacher before you call it, naming the classes that follow the line (list_lines).",
+      inputSchema: { lineId: id("line"), blockId: id("block"), items: pageItemsArg, use: pageUseArg },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ lineId, blockId, items, use }, req) => {
+        const { written, told } = await writePages(req, { lineId }, blockId, items, use);
+        return { line: written.line, ...told };
+      },
+    }),
+    tool({
       name: "set_class_line",
       title: "Let a class follow a line",
       description:
@@ -331,7 +407,7 @@ export function programmeTools(db, { tool, seen, directory }) {
         "`change` names the line and the day (`lineId`, `name`, `date`, `candidate`). `legal` lists every legal competence of the curriculum with `had` - the competences the class's lines before the day held under it, each with `id`, `label`, `name`, `assessed` (a gradebook column of the class dated before the day assessed it, read by the line of that time) and `line`, the line it was held in - " +
         "and `expects`, the line's competences under it, each with `id`, `label`, `name` and `state`: `assessed` (that same competence was assessed before the day), `ahead` (the line teaches it in a semester that is not over for the class on the day) or `open`; `covered` says whether anything under the legal competence was assessed before the day. Two lines that are no copies of each other hold different competences and meet only here. " +
         "`other` holds `had` and `expects` for the competences without a legal competence. `blocks` lists `open` (the line teaches the block in a semester that is over on the day, and the class has not held every page and online test of it), `held` (taught in a semester that is not over, and held wholly already: mark it as done earlier in the course with set_done_earlier) " +
-        "and `dropped` (the class held something of it, and the line does not teach it), each with `id`, `title`, `grade`, `semester`, `label` (`4 WS`) - where the line teaches it - and `held` (`done` of `total`). `counts` are the numbers. For every teacher who sees the class; a day a change would not accept is refused with the reason.",
+        "and `dropped` (the class held something of it, and the line does not teach it), each with `id`, `title`, `grade`, `semester`, `label` (`4 WS`) - where the line teaches it - and `held` (`done` of `total`). A block is held by the pages and online tests the compared line uses (`block-page-offers`): an offer that line does not take and a page it leaves out count on neither side, so a block whose used pages are all held is not open. `counts` are the numbers. For every teacher who sees the class; a day a change would not accept is refused with the reason.",
       inputSchema: {
         classId: id("class"),
         curriculumId: id("curriculum"),

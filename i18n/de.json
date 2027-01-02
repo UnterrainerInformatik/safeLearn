@@ -1177,6 +1177,15 @@
         "taken": "„{title}“ wird noch genommen von: {names}. Ein Angebot lässt sich erst entfernen, wenn es alle zurückgegeben haben.",
         "frameOffered": "Ob „{title}“ ein Angebot ist oder zum Schulstandard gehört, entscheidet die Administration.",
         "notUsed": "Die Klasse unterrichtet den Block „{title}“ nicht: Erst nimmt ihn die Vorlage oder die Klasse, oder unterrichtet ihn wieder."
+      },
+      "pageOffers": {
+        "use": "Ob eine Seite genutzt wird, ist ja oder nein.",
+        "items": "Genannt werden Seiten (path) oder Online-Tests (setupId) des Blocks, mindestens eine und höchstens {max}.",
+        "offered": "Ob eine Seite ein Angebot ist, ist ja oder nein.",
+        "kind": "Ein Angebot kann nur eine Seite oder ein Online-Test sein, keine Textzeile und kein Trenner.",
+        "notInBlock": "Nicht im Block „{title}“: {page}. Nichts wurde geändert.",
+        "notTaken": "„{page}“ ist in „{title}“ ein Angebot, das die Klasse nicht nimmt: Erst nimmt es die Vorlage oder die Klasse.",
+        "left": "„{page}“ lässt die Klasse in „{title}“ weg: Erst verwendet sie die Vorlage oder die Klasse wieder."
       }
     },
     "frame": {
@@ -3876,6 +3885,46 @@
       "moved": "Der Wechsel der {name} in {subject} gilt jetzt ab {date}.",
       "takenBack": "Wechsel zurückgenommen: In {subject} gilt für die {name} wieder {line}.",
       "dayTaken": "Seit heute, {date}, gilt schon ein Wechsel: Ein weiterer Wechsel mit Tag ist erst ab morgen möglich."
+    },
+    "pageOffers": {
+      "backTaken": "{page} in {title}: Die Klasse nimmt das Angebot, die Vorlage nicht.",
+      "backNotTaken": "{page} in {title}: Die Vorlage nimmt das Angebot, die Klasse nicht.",
+      "backUsed": "{page} in {title}: Die Klasse verwendet die Seite, die Vorlage lässt sie weg.",
+      "backLeft": "{page} in {title}: Die Klasse lässt die Seite weg, die Vorlage verwendet sie.",
+      "panelHint": "Nicht genommene Angebote und weggelassene Seiten zählen nicht als offen; einplanen lassen sie sich trotzdem. Geändert wird das im Lehrplan.",
+      "panelPlanHint": "Angebote zählen für eine Stoffplanung nicht als offen; einplanen lassen sie sich trotzdem.",
+      "panelToGrade": "Lehrplan, {grade}. Schulstufe",
+      "panelToCurriculum": "Lehrplan des Fachs",
+      "panelEntryNotTaken": "Angebot in Block {title}, das die Klasse nicht nimmt",
+      "panelEntryLeft": "in Block {title} von der Klasse weggelassen",
+      "takenBy": "{name} nimmt es",
+      "notTakenBy": "{name} nimmt es nicht",
+      "leftBy": "{name} lässt sie weg",
+      "leftByTest": "{name} lässt ihn weg",
+      "useAgain": "Wieder verwenden",
+      "taken": "{name} nimmt „{title}“.",
+      "usedAgain": "{name} verwendet „{title}“ wieder.",
+      "menu": "Mehr zu {label}",
+      "makeOffer": "Zum Angebot machen",
+      "intoStandard": "In den Standard nehmen",
+      "madeOffer": "„{title}“ ist in „{block}“ jetzt ein Angebot.",
+      "intoStandardDone": "„{title}“ gehört in „{block}“ jetzt zum Standard.",
+      "stopped": "Bis jetzt verwendet von: {names}. Für sie zählt es nicht mehr.",
+      "stopLine": "Vorlage {name}",
+      "stopClass": "{name} (eigene Planung)",
+      "add": "Als Angebot hinzufügen …",
+      "addTo": "Zu „{title}“ als Angebot hinzufügen",
+      "added_one": "{count} Angebot zu „{block}“ hinzugefügt.",
+      "added_other": "{count} Angebote zu „{block}“ hinzugefügt.",
+      "took_one": "{name} nimmt es.",
+      "took_other": "{name} nimmt sie.",
+      "countNotTaken_one": "{count} Angebot nicht genommen",
+      "countNotTaken_other": "{count} Angebote nicht genommen",
+      "countOffers_one": "{count} Angebot",
+      "countOffers_other": "{count} Angebote",
+      "countLeft_one": "{count} weggelassen",
+      "countLeft_other": "{count} weggelassen",
+      "help": "Eine Seite oder ein Online-Test gehört in seinem Block zum Standard oder ist ein Angebot. Mit einer Vorlage zeigt jeder Baustein, ob sie ihn verwendet; wer die Vorlage ändern darf, nimmt ein Angebot, gibt es zurück, lässt eine Seite weg oder verwendet sie wieder. Alles dazu steht im Menü des Bausteins, das auch die Menütaste oder Umschalt+F10 öffnet."
     }
   }
 }

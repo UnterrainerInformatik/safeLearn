@@ -456,6 +456,9 @@ describe("the endpoint", () => {
       for (const name of ["update_block", "delete_block"]) assert.ok(undone.includes(name), `${name} cannot be undone`);
       assert.ok(!undone.includes("create_block") && !undone.includes("set_line_block"));
       assert.match(instructions, /Offered blocks \(German Angebot\)[^\n]*`use: true`[^\n]*told as `missing`, not owed/);
+      // Offers among the pages of a block (block-page-offers): both tools change data and can be undone by the opposite call, and the instructions say when an offer counts.
+      for (const name of ["set_line_pages", "set_class_pages"]) assert.ok(changing.includes(name) && !undone.includes(name), `${name} changes data`);
+      assert.match(instructions, /Offers among the pages of a block[^\n]*counts for a course only once the line its class follows takes it[^\n]*set_class_pages[^\n]*cuts the class loose/);
       for (const hint of [/check_results first/, /own grading scale/, /release_column, or release_test for an offline test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);
       }

@@ -1535,7 +1535,7 @@ describe("every tool", () => {
     // A change of line with a day (line-takeover): moving the day changes data, taking the change back cannot be undone.
     assert.deepEqual(hints("move_class_line_change"), [false, false, true]);
     assert.deepEqual(hints("take_back_class_line_change").slice(0, 2), [false, true]);
-    for (const name of ["set_programme", "set_class_block", "set_line_block", "set_block_needs", "set_block_competences", "update_line", "set_default_line", "rename_curriculum"]) assert.deepEqual(hints(name), [false, false, true], name);
+    for (const name of ["set_programme", "set_class_block", "set_line_block", "set_class_pages", "set_line_pages", "set_block_needs", "set_block_competences", "update_line", "set_default_line", "rename_curriculum"]) assert.deepEqual(hints(name), [false, false, true], name);
     assert.deepEqual(hints("create_line"), [false, false, false]);
     // Lines (curriculum-lines): deleting one and dropping a class's own copy cannot be undone; a class's competences are written by set_competences with `classId`.
     for (const name of ["delete_programme", "delete_line", "set_class_line"]) assert.deepEqual(hints(name).slice(0, 2), [false, true], name);
@@ -2805,5 +2805,199 @@ describe("lines over MCP (curriculum-lines)", () => {
     assert.match(described("set_class_line"), /Without `from` the line of the whole stretch that holds today is replaced/);
     assert.match(described("take_back_class_line_change"), /cannot be undone/);
     await call("delete_line", { lineId: maier.id });
+  });
+});
+
+describe("offers among the pages of a block over MCP (block-page-offers)", () => {
+  const folder = "TOPICS/WMC 5/(02) Docker";
+  const docker = { intro: `${folder}/(01) Docker Intro (PRES).md`, images: `${folder}/(03) Images (PRES).md` };
+  const lernstrecke = `${folder}/(08) Docker Lernstrecke (TECH).md`;
+  const complex = "TOPICS/WMC 5/(03) Kubernetes/(06) Complex Deployment (PRES).md";
+  let school;
+  let world;
+  let tools;
+  let call;
+  let frame;
+  let asOther;
+  let asStudent;
+  let curriculumId;
+  let classId;
+  let standard;
+  let maier;
+  let blocks;
+  const page = (corpusPath, more = {}) => ({ kind: "page", path: corpusPath, ...more });
+  /** The items of block `title` as get_curriculum reads them for a layer: `[name-less path, offered, used, reason]`. */
+  const pagesOf = async (title, layer = {}) => (await call("get_curriculum", { curriculumId, ...layer })).blocks.find((block) => block.title === title).items.map((item) => [item.path, item.offered, item.used, item.reason]);
+  const stored = () => world.db.prepare("SELECT COUNT(*) AS n FROM line_item_use").get().n;
+  /** The curriculum as it stands, as the whole write takes it. */
+  const asItIs = async () => (await call("get_curriculum", { curriculumId })).blocks.map(({ grade, semester, title, items }) => ({ grade, semester, title, items: items.map((item) => page(item.path, { offered: item.offered })) }));
+
+  before(async () => {
+    world = await openPlanned();
+    for (const file of [...Object.values(docker), lernstrecke, complex]) world.write(file, "# Page\n\nSome work to do.\n");
+    await world.rescan();
+    school = plannedSchool(world.db);
+    enterTeacher(world.db, school.klass.id, "tdent");
+    curriculumId = school.curriculum.id;
+    classId = school.klass.id;
+    tools = examTools(world.db, { periods: gradedPeriods, directory: () => ({ people: [{ username: "tdent", firstName: "Teacher", lastName: "Dent" }], state: "ready" }) });
+    const handled = caller(tools);
+    const parsed = (name, args) => {
+      const schema = tools.find((tool) => tool.name === name).inputSchema;
+      return typeof schema.parse === "function" ? schema.parse(args) : z.object(schema).parse(args);
+    };
+    call = (name, args = {}) => handled(name, parsed(name, args));
+    frame = (name, args = {}) => handled(name, parsed(name, args), admin);
+    asOther = (name, args = {}) => handled(name, parsed(name, args), otherTeacher);
+    asStudent = (name, args = {}) => handled(name, parsed(name, args), student);
+    await frame("set_curriculum", {
+      curriculumId,
+      name: "WMC",
+      blocks: [
+        { grade: 5, semester: 1, title: "Docker", items: Object.values(docker).map((file) => page(file)) },
+        { grade: 5, semester: 2, title: "Kubernetes", items: [page(complex)] },
+      ],
+    });
+    await frame("set_programme", { name: "Informatik", code: "hif", subjects: [{ curriculumId, lessons: [0, 0, 0, 2, 2] }] });
+    enterLessons(world.db, school.course().id, "tdent", [{ weekday: 1, period: 1 }], gradedPeriods);
+    standard = (await call("create_line", { curriculumId, name: "Standard" })).id;
+    await frame("set_default_line", { curriculumId, lineId: standard });
+    maier = (await call("create_line", { curriculumId, name: "Maier", copyOf: standard })).id;
+    blocks = Object.fromEntries((await call("get_curriculum", { curriculumId })).blocks.map((block) => [block.title, block.id]));
+  });
+
+  after(() => world.close());
+
+  test("every page of a block is part of the standard until somebody adds an offer; a teacher adds one with the whole write, and no line uses it", async () => {
+    assert.deepEqual(await pagesOf("Docker"), [[docker.intro, false, true, undefined], [docker.images, false, true, undefined]]);
+
+    // A teacher who is not an admin: the blocks as they are, and one more page in `Docker` with `offered: true`.
+    const sent = await asItIs();
+    sent.find((block) => block.title === "Docker").items.push(page(lernstrecke, { offered: true }));
+    await asOther("set_curriculum", { curriculumId, name: "WMC", blocks: sent });
+    const offer = [lernstrecke, true, false, "notTaken"];
+    for (const layer of [{}, { lineId: standard }, { lineId: maier }, { classId }]) assert.deepEqual((await pagesOf("Docker", layer))[2], offer, JSON.stringify(layer));
+    assert.equal(stored(), 0, "adding an offer takes it for nobody");
+
+    // Left out, an item of a page the block holds already stays what it is; a text cannot be an offer.
+    const again = (await asItIs()).map((block) => ({ ...block, items: block.items.map(({ offered: _said, ...item }) => item) }));
+    await call("set_curriculum", { curriculumId, name: "WMC", blocks: again });
+    assert.deepEqual((await pagesOf("Docker")).map((item) => item[1]), [false, false, true]);
+    again[0].items.push({ kind: "text", text: "Break", offered: true });
+    assert.equal((await refusal(call("set_curriculum", { curriculumId, name: "WMC", blocks: again }))).status, 400);
+    assert.equal((await asStudent("set_curriculum", { curriculumId, name: "WMC", blocks: await asItIs() }).catch((error) => error)).status, 403);
+  });
+
+  test("set_line_pages takes an offer and leaves a page out for a line, and the reads say so per item", async () => {
+    const taken = await call("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: lernstrecke }], use: true });
+    assert.deepEqual(taken, { line: { id: maier, name: "Maier" }, block: { id: blocks.Docker, title: "Docker" }, items: [{ path: lernstrecke, setupId: null, name: "Docker Lernstrecke", offered: true, used: true, reason: null }] });
+    const left = await call("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: docker.images }], use: false });
+    assert.deepEqual(left.items, [{ path: docker.images, setupId: null, name: "Images", offered: false, used: false, reason: "left" }]);
+
+    // Reading a line: the Lernstrecke is an offer the line uses, `Images` a page of the standard it does not.
+    assert.deepEqual(await pagesOf("Docker", { lineId: maier }), [[docker.intro, false, true, undefined], [docker.images, false, false, "left"], [lernstrecke, true, true, undefined]]);
+    // Every other line, and the read without one, is unchanged.
+    assert.deepEqual(await pagesOf("Docker"), [[docker.intro, false, true, undefined], [docker.images, false, true, undefined], [lernstrecke, true, false, "notTaken"]]);
+
+    // The board of the line says the same on the pages of each block of the subject asked for, and not without `curriculumId`.
+    const subjectOf = async (args) => (await call("get_class_curriculum", args)).subjects.find((subject) => subject.curriculumId === curriculumId);
+    const ofMaier = (await subjectOf({ lineId: maier, curriculumId })).blocks.find((block) => block.id === blocks.Docker);
+    assert.deepEqual(ofMaier.pages.map((each) => [each.name, each.offered, each.used, each.reason]), [["Docker Intro", false, true, null], ["Images", false, false, "left"], ["Docker Lernstrecke", true, true, null]]);
+    assert.deepEqual((await subjectOf({ programmeId: (await call("list_programmes")).programmes[0].id, curriculumId })).blocks.find((block) => block.id === blocks.Docker).pages.map((each) => each.used), [true, true, false], "the school's standard uses what is part of the standard");
+    assert.equal((await subjectOf({ lineId: maier })).blocks.find((block) => block.id === blocks.Docker).pages, undefined);
+
+    // The whole write keeps a line's choice for a page the block still holds; a page that goes keeps it stored, and it holds again when the page is back.
+    await call("set_curriculum", { curriculumId, name: "WMC", blocks: await asItIs() });
+    assert.deepEqual((await pagesOf("Docker", { lineId: maier })).map((item) => item[2]), [true, false, true]);
+    const without = await asItIs();
+    const gone = without[0].items.splice(1, 1);
+    await call("set_curriculum", { curriculumId, name: "WMC", blocks: without });
+    assert.equal(stored(), 2, "the choice for a page the block holds no more stays stored");
+    without[0].items.splice(1, 0, ...gone);
+    await call("set_curriculum", { curriculumId, name: "WMC", blocks: without });
+    assert.deepEqual(await pagesOf("Docker", { lineId: maier }), [[docker.intro, false, true, undefined], [docker.images, false, false, "left"], [lernstrecke, true, true, undefined]]);
+
+    // Taken back: the line uses `Images` again.
+    assert.deepEqual((await call("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: docker.images }], use: true })).items.map((each) => [each.used, each.reason]), [[true, null]]);
+    await call("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: docker.images }], use: false });
+  });
+
+  test("set_line_pages is all or nothing and names a page of another block; it is the owners' and an admin's", async () => {
+    const before = stored();
+    const stranger = await refusal(call("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: docker.intro }, { path: complex }], use: false }));
+    assert.deepEqual([stranger.status, /Complex Deployment/.test(stranger.message), /Docker/.test(stranger.message)], [404, true, true]);
+    assert.equal(stored(), before, "nothing is stored");
+    assert.deepEqual((await pagesOf("Docker", { lineId: maier }))[0], [docker.intro, false, true, undefined]);
+    assert.equal((await refusal(call("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{}], use: true }))).status, 400, "neither a page nor an online test");
+
+    // Not the owner: refused, naming the owners.
+    const notMine = await refusal(asOther("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: lernstrecke }], use: false }));
+    assert.deepEqual([notMine.status, /Dent Teacher/.test(notMine.message)], [403, true]);
+    assert.equal((await refusal(asStudent("set_line_pages", { lineId: maier, blockId: blocks.Docker, items: [{ path: lernstrecke }], use: false }))).status, 403);
+    assert.equal(stored(), before);
+    // An admin changes every line.
+    assert.equal((await frame("set_line_pages", { lineId: standard, blockId: blocks.Docker, items: [{ path: docker.intro }], use: true })).items[0].used, true);
+  });
+
+  test("get_lesson_log names what the course's line does not use, and the class's board counts only what it uses", async () => {
+    // 5AHIF follows `Standard`, which does not take the Lernstrecke.
+    const log = await call("get_lesson_log", { courseId: school.course().id, from: mondays[0], to: mondays[0] });
+    assert.deepEqual(log.unusedItems, [{ blockId: blocks.Docker, block: "Docker", path: lernstrecke, setupId: null, name: "Docker Lernstrecke", offered: true, used: false, reason: "notTaken" }]);
+    // What a class held of a block counts the pages its line uses: two of `Docker`, not three.
+    const heldOf = async () => (await call("get_class_curriculum", { classId, curriculumId })).subjects.find((subject) => subject.curriculumId === curriculumId).blocks.find((block) => block.id === blocks.Docker);
+    assert.deepEqual([(await heldOf()).held.total, (await heldOf()).pages.map((each) => each.used)], [2, [true, true, false]]);
+
+    // On `Maier` the Lernstrecke counts and `Images` is named as left out.
+    await call("set_class_line", { classId, curriculumId, lineId: maier });
+    const onMaier = await call("get_lesson_log", { courseId: school.course().id, from: mondays[0], to: mondays[0] });
+    assert.deepEqual(onMaier.unusedItems.map((each) => [each.name, each.offered, each.used, each.reason]), [["Images", false, false, "left"]]);
+    assert.deepEqual([(await heldOf()).held.total, (await heldOf()).pages.map((each) => each.used)], [2, [true, false, true]]);
+    await call("set_class_line", { classId, curriculumId, lineId: standard });
+  });
+
+  test("set_class_pages leaves a page out for one class, cuts a class loose that follows a line, and says so", async () => {
+    assert.equal((await refusal(asOther("set_class_pages", { classId, blockId: blocks.Kubernetes, items: [{ path: complex }], use: false }))).status, 404, "a class the caller does not see");
+    const before = stored();
+    const cut = await call("set_class_pages", { classId, blockId: blocks.Kubernetes, items: [{ path: complex }], use: false });
+    assert.deepEqual(cut, { block: { id: blocks.Kubernetes, title: "Kubernetes" }, items: [{ path: complex, setupId: null, name: "Complex Deployment", offered: false, used: false, reason: "left" }], cutLoose: { from: { id: standard, name: "Standard" } } });
+    assert.equal(stored(), before + 1);
+
+    // The class is planned for itself and does not count the page; the line it followed is unchanged.
+    const subject = (await call("get_class_curriculum", { classId, curriculumId })).subjects.find((each) => each.curriculumId === curriculumId);
+    const kubernetes = subject.blocks.find((block) => block.id === blocks.Kubernetes);
+    assert.deepEqual([subject.follows.own, kubernetes.pages.map((each) => [each.name, each.used, each.reason]), kubernetes.held], [true, [["Complex Deployment", false, "left"]], { done: 0, total: 0, state: "empty" }]);
+    assert.deepEqual(await pagesOf("Kubernetes", { classId }), [[complex, false, false, "left"]]);
+    assert.deepEqual(await pagesOf("Kubernetes", { lineId: standard }), [[complex, false, true, undefined]]);
+    assert.deepEqual((await call("get_lesson_log", { courseId: school.course().id, from: mondays[0], to: mondays[0] })).unusedItems.map((each) => [each.name, each.reason]), [["Docker Lernstrecke", "notTaken"], ["Complex Deployment", "left"]]);
+
+    // A second write changes the class's own copy: nothing is cut loose again; a page of another block stores nothing.
+    const taken = await call("set_class_pages", { classId, blockId: blocks.Docker, items: [{ path: lernstrecke }], use: true });
+    assert.deepEqual([taken.cutLoose, taken.items[0].used], [false, true]);
+    const stranger = await refusal(call("set_class_pages", { classId, blockId: blocks.Kubernetes, items: [{ path: lernstrecke }], use: true }));
+    assert.deepEqual([stranger.status, /Docker Lernstrecke/.test(stranger.message)], [404, true]);
+
+    // The way back names the pages the class takes and leaves otherwise than the line.
+    const back = await call("set_class_line", { classId, curriculumId, lineId: standard });
+    assert.deepEqual([back.followed, back.loses.pages.map((each) => [each.name, each.own, each.line]).sort()], [false, [["Complex Deployment", false, true], ["Docker Lernstrecke", true, false]]]);
+  });
+
+  test("the tools say what an offer is, who adds one and who is cut loose, and both writes change data", async () => {
+    const described = (name) => tools.find((tool) => tool.name === name).description;
+    const hints = (name) => (({ readOnlyHint, destructiveHint, idempotentHint }) => [readOnlyHint, destructiveHint, idempotentHint ?? false])(tools.find((tool) => tool.name === name).annotations);
+    for (const name of ["set_line_pages", "set_class_pages"]) {
+      assert.deepEqual(hints(name), [false, false, true], name);
+      assert.match(described(name), /line[s]? \(German Vorlage\)/, name);
+      assert.match(described(name), /All or nothing/, name);
+    }
+    for (const name of ["get_curriculum", "set_curriculum", "set_line_pages", "set_class_pages"]) {
+      assert.match(described(name), /counts for a course only once [^.]*line[^.]* takes it/, `${name} says when an offer counts`);
+      assert.match(described(name), /[Ee]very teacher may add/, `${name} says who adds an offer`);
+    }
+    assert.match(described("set_class_pages"), /cut loose/);
+    assert.match(described("set_line_pages"), /owner/);
+    assert.match(described("set_curriculum"), /stays what it is[^.]*part of the standard/);
+    for (const name of ["get_curriculum", "get_class_curriculum", "get_lesson_log"]) assert.match(described(name), /`used`[^.]*`reason`|`used: false` and `reason`/, name);
+    assert.match(described("get_lesson_log"), /not among what is not planned yet/);
+    assert.match(described("compare_class_line"), /the compared line uses/);
   });
 });

@@ -22,7 +22,7 @@
 
 import { contextFromQuery, teacherShell } from "./bar.js";
 import { boardClass, boardOf, coursesOfCohort, layerRights, refusePastSemester, withSchoolMove } from "./class-board.js";
-import { placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, withBlockNeedsChange } from "./class-curriculum.js";
+import { placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, setLineItemUse, withBlockNeedsChange } from "./class-curriculum.js";
 import { asRefusal, ForbiddenError, InvalidInputError, NotFoundError, viennaToday, visibleRecord } from "./classes.js";
 import { addCompetence, carriersOf, competencesOf, coversOf, curriculumOfCompetence, missingOf, removeCompetence, setBlockCompetences, setCover, updateCompetence } from "./competences.js";
 import { blockOf, curriculumOfBlock, moveBlock, setBlockOffered } from "./curriculum.js";
@@ -268,6 +268,23 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
       return answer;
     });
     return { placed: semesterLabel(placed), ...told, ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
+  });
+
+  // What a line or a class uses of a block's pages and online tests, `{ items: [{ path } | { setupId }], use }` (`block-page-offers`): true takes an
+  // offer and uses a page left out again, false gives an offer back and leaves a page of the standard out. All or nothing, with Undo. For a class that
+  // still follows a line it cuts the class loose (`cut`). Answers `{ items, lineId }`: what the layer then uses of those sent, and the line that holds
+  // the choice - for a class its own copy, which the page of a grade then shows.
+  onBoards("put", "/blocks/:block/pages", async (req, res) => {
+    const blockId = idOf(req.params.block);
+    const layer = await layerTarget(req, curriculumOfBlock(db, blockId));
+    // A block in a semester of an earlier line is read in that line, which nothing changes any more.
+    refusePast(layer, blockId);
+    let held = null;
+    const { answer: items, cut } = inLayer(req, res, layer, (lineId) => {
+      held = lineId;
+      return setLineItemUse(db, lineId, blockId, req.body?.items, req.body?.use, { username: identityOf(req) });
+    });
+    return { items, lineId: held, ...(cut ? { cut } : {}) };
   });
 
   // A line's or a class's place for a block, `{ grade, semester }`, or `{ school: true }` for the school's again; with Undo.

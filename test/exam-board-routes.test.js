@@ -607,6 +607,117 @@ describe("offered blocks and what a line and a class take and leave (subject-blo
   });
 });
 
+describe("offers among the pages of a block, and what a line and a class take and leave of them (block-page-offers)", () => {
+  /** The pages of `Backend` as an answer tells them: `[name, offered, used, reason]`. */
+  const told = (answer, blockId) => answer.json.blocks.find((block) => block.id === blockId).items.map((item) => [item.name, item.offered, item.used, item.reason ?? null]);
+
+  test("every teacher adds an offer and changes what an item is, with Undo; added while the page shows one's own line, that line takes it; a student is refused", async () => {
+    const made = school();
+    const { backend } = made.blocks;
+    const grade = { view: "grade 4" };
+    // A colleague's offer: no line uses it. The reads of the curriculum and of a grade carry it.
+    const added = await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "page", path: pages.more }], offered: true }, { ...grade, line: made.line });
+    assert.deepEqual([added.status, added.json.took, told(added, backend)], [200, undefined, [["REST", false, true, null], ["More", true, false, "notTaken"]]], "Standard is not the teacher's to change, so nobody takes it");
+    assert.ok(added.undo);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}?grade=4&line=${made.line}`), backend)[1], ["More", true, false, "notTaken"]);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}`), backend)[1], ["More", true, false, "notTaken"]);
+    assert.equal((await call("post", `/undo/${added.undo}`)).status, 200);
+    assert.equal(told(await call("get", `/curricula/${made.curriculum.id}`), backend).length, 1);
+
+    // Added while the page shows the teacher's own line: that line takes it at once, and Undo takes both back.
+    const mine = (await call("post", `/curricula/${made.curriculum.id}/lines`, { name: "Dent", copyOf: made.line })).json.id;
+    const taken = await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "page", path: pages.more }], offered: true }, { ...grade, line: mine });
+    assert.deepEqual([taken.json.took, told(taken, backend)[1]], [{ id: mine, name: "Dent" }, ["More", true, true, null]]);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}?line=${made.line}`), backend)[1], ["More", true, false, "notTaken"], "Standard does not use it");
+    assert.equal((await call("post", `/undo/${taken.undo}`)).status, 200);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM line_item_use").get().n, 0);
+    const again = await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "page", path: pages.more }], offered: true }, { ...grade, line: mine });
+    const more = again.json.blocks.find((block) => block.id === backend).items[1].id;
+
+    // Into the standard and out of it: every teacher's, with Undo; out of it names who used the page.
+    const other = as(people.otherTeacher);
+    const into = await call("patch", `/curriculum-items/${more}`, { offered: false }, { ...other, ...grade, line: made.line });
+    assert.deepEqual([into.status, into.json.changed, into.json.stops, told(into, backend)[1]], [200, true, { lines: [], classes: [] }, ["More", false, true, null]]);
+    const out = await call("patch", `/curriculum-items/${more}`, { offered: true }, { ...other, ...grade, line: made.line });
+    assert.deepEqual([out.json.changed, out.json.stops.lines.map((line) => line.name), told(out, backend)[1]], [true, ["Dent", "Standard"], ["More", true, false, "notTaken"]]);
+    assert.equal((await call("post", `/undo/${out.undo}`, undefined, other)).status, 200);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}?line=${mine}`), backend)[1], ["More", false, true, null]);
+    assert.equal((await call("patch", `/curriculum-items/${more}`, { offered: "yes" })).error?.key, "exam.errors.pageOffers.offered");
+    assert.equal((await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "text", text: "Recap", offered: true }] })).error?.key, "exam.errors.pageOffers.kind");
+
+    // A student changes nothing.
+    const student = as(people.student);
+    assert.equal((await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "page", path: pages.more }], offered: true }, student)).status, 403);
+    assert.equal((await call("patch", `/curriculum-items/${more}`, { offered: true }, student)).status, 403);
+    assert.equal((await call("put", `/curriculum-blocks/${backend}/use`, { items: [{ path: pages.more }], use: false }, { ...student, line: mine })).status, 403);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}?line=${mine}`), backend)[1], ["More", false, true, null]);
+  });
+
+  test("a line's owner and an admin take and leave pages for the line, all or nothing and with Undo; a teacher who is not an owner is refused with the owners' names", async () => {
+    const made = school();
+    const { backend } = made.blocks;
+    const mine = (await call("post", `/curricula/${made.curriculum.id}/lines`, { name: "Dent", copyOf: made.line })).json.id;
+    await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "page", path: pages.more }], offered: true });
+    const use = (items, value, options = { line: mine }) => call("put", `/curriculum-blocks/${backend}/use`, { items, use: value }, options);
+
+    const taken = await use([{ path: pages.more }], true);
+    assert.deepEqual([taken.status, taken.json.items, told(taken, backend)], [200, [{ path: pages.more, setupId: null, offered: true, used: true, reason: null }], [["REST", false, true, null], ["More", true, true, null]]]);
+    assert.equal((await call("post", `/undo/${taken.undo}`)).status, 200);
+    const left = await use([{ path: pages.rest }], false);
+    assert.deepEqual(told(left, backend), [["REST", false, false, "left"], ["More", true, false, "notTaken"]]);
+    const back = await use([{ path: pages.rest }], true);
+    assert.deepEqual(told(back, backend)[0], ["REST", false, true, null]);
+    // A page of another block: nothing is stored, and the refusal names it.
+    const stranger = await use([{ path: pages.more }, { path: pages.k8s }], true);
+    assert.deepEqual([stranger.status, stranger.error?.key, stranger.error?.params?.page], [404, "exam.errors.pageOffers.notInBlock", "Kubernetes"]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM line_item_use").get().n, 0);
+    assert.equal((await use([{ path: pages.more }], undefined)).error?.key, "exam.errors.pageOffers.use");
+
+    // Not the owner: refused, naming the owners; without a line the school's standard holds no choice; an admin changes every line.
+    const refused = await use([{ path: pages.more }], true, { ...as(people.otherTeacher), line: mine });
+    assert.deepEqual([refused.status, refused.error?.key, refused.error?.owners?.map((owner) => owner.username)], [403, "exam.errors.lines.notYours", ["tdent"]]);
+    assert.equal((await use([{ path: pages.more }], true, { line: made.line })).status, 403, "Standard has no owner");
+    assert.equal((await use([{ path: pages.more }], true, {})).error?.key, "exam.errors.lines.schoolHoldsNone");
+    const byAdmin = await use([{ path: pages.more }], true, { ...as(people.admin), line: made.line });
+    assert.deepEqual([byAdmin.status, told(byAdmin, backend)[1]], [200, ["More", true, true, null]]);
+  });
+
+  test("the teacher of the subject in a class takes and leaves for the class, which cuts it loose; the page opened for the course names the class; a colleague without the subject and a student are refused", async () => {
+    const made = school();
+    const backend = made.blocks.threads;
+    await call("post", `/curriculum-blocks/${backend}/items`, { items: [{ kind: "page", path: pages.more }], offered: true });
+    // Opened for the course, the page of the grade shows the line the class follows and names the class.
+    const opened = await call("get", `/curricula/${made.curriculum.id}?grade=5&course=${made.a.courseId}`);
+    assert.deepEqual([opened.json.line.name, opened.json.line.may, opened.json.forClass], ["Standard", false, { id: made.a.id, name: "5ahif", follows: true, may: true }]);
+    assert.equal((await call("get", `/curricula/${made.curriculum.id}?grade=5&course=${made.a.courseId}`, undefined, as(people.otherTeacher))).json.forClass.may, false, "entered in the class without a lesson in the subject");
+    assert.equal((await call("get", `/curricula/${made.curriculum.id}?grade=5`)).json.forClass, undefined);
+
+    const base = `/classes/${made.a.id}/curriculum/blocks/${backend}/pages`;
+    const left = await call("put", base, { items: [{ path: pages.threads }], use: false });
+    assert.deepEqual([left.status, left.json.cut, left.json.items], [200, { id: made.line, name: "Standard" }, [{ path: pages.threads, setupId: null, offered: false, used: false, reason: "left" }]]);
+    const own = left.json.lineId;
+    assert.notEqual(own, made.line);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}?line=${own}`), backend), [["Threads", false, false, "left"], ["More", true, false, "notTaken"]]);
+    assert.deepEqual(told(await call("get", `/curricula/${made.curriculum.id}?line=${made.line}`), backend)[0], ["Threads", false, true, null], "Standard is unchanged");
+    // The lesson log of the class's course carries what it does not use.
+    assert.deepEqual((await call("get", `/courses/${made.a.courseId}/plan`)).json.unusedItems.map((item) => [item.path, item.reason]), [[pages.threads, "left"], [pages.more, "notTaken"]]);
+    // Opened for the course again, it shows the class's own copy, which the teacher changes as a line.
+    const copy = await call("get", `/curricula/${made.curriculum.id}?grade=5&course=${made.a.courseId}`);
+    assert.deepEqual([copy.json.line.id, copy.json.line.own, copy.json.line.may, copy.json.forClass.follows], [own, true, true, false]);
+    // Undo of the change that cut it loose: the class follows Standard again.
+    assert.equal((await call("post", `/undo/${left.undo}`)).status, 200);
+    assert.equal((await call("get", `/curricula/${made.curriculum.id}?grade=5&course=${made.a.courseId}`)).json.line.name, "Standard");
+    const taken = await call("put", base, { items: [{ path: pages.more }], use: true });
+    assert.deepEqual([taken.json.cut?.name, taken.json.items[0].used], ["Standard", true]);
+    assert.equal((await call("put", base, { items: [{ path: pages.more }], use: false })).json.cut, undefined, "planned for itself already");
+
+    assert.equal((await call("put", base, { items: [{ path: pages.more }], use: true }, as(people.otherTeacher))).status, 403);
+    assert.equal((await call("put", base, { items: [{ path: pages.more }], use: true }, as(people.student))).status, 403);
+    assert.equal((await call("put", `/classes/${made.b.id}/curriculum/blocks/${backend}/pages`, { items: [{ path: pages.more }], use: true })).status, 404, "a class the teacher does not see");
+    assert.equal((await call("put", `/classes/${made.b.id}/curriculum/blocks/${backend}/pages`, { items: [{ path: pages.more }], use: true }, as(people.admin))).status, 200, "an admin changes every class");
+  });
+});
+
 describe("offered blocks over MCP (mcp-planning-tools)", () => {
   test("create_block, update_block and delete_block are every teacher's for an offer; `offered` and the standard are an admin's; `use` takes and leaves; the reads tell it", async () => {
     const made = school();

@@ -431,6 +431,10 @@ function changePage(db, curriculumId, corpusPath, newPath) {
   }
   const courses = "SELECT k.id FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ? AND y.closed_at IS NULL";
   db.prepare("UPDATE curriculum_item SET path = ? WHERE kind = 'page' AND path = ? AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)").run(newPath, corpusPath, curriculumId);
+  // What a line takes and leaves out of the page goes with it (`block-page-offers`).
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_item_use'").get()) {
+    db.prepare("UPDATE OR IGNORE line_item_use SET path = ? WHERE path = ? AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)").run(newPath, corpusPath, curriculumId);
+  }
   db.prepare(`UPDATE forecast_entry SET path = ? WHERE path = ? AND lesson_id IN (${lessons})`).run(newPath, corpusPath, curriculumId);
   db.prepare(`UPDATE plan_entry SET path = ?, awaits = ? WHERE path = ? AND awaits IS NOT NULL AND course_id IN (${courses})`).run(newPath, kind, corpusPath, curriculumId);
   db.prepare(`UPDATE OR IGNORE course_planned SET path = ? WHERE path = ? AND course_id IN (${courses})`).run(newPath, corpusPath, curriculumId);
@@ -705,7 +709,7 @@ export function doneEarlierView(db, course) {
  * Marks pages and online tests of the course's curriculum as done earlier, or
  * takes the mark away (D1, D2, D5): `items` as `[{ path }]` and
  * `[{ setupId }]`, or `blockId` for every page and online test the block
- * holds now. All or nothing. Refused in a closed year, for a course without
+ * holds now that the course's line uses (`block-page-offers`). All or nothing. Refused in a closed year, for a course without
  * a curriculum, for what is no page or online test the course is shown
  * (`courseScope`), and - marking - for
  * graded work the course has created already, by its name. Answers
@@ -723,7 +727,8 @@ export function setDoneEarlier(db, course, { blockId, items, done } = {}, { user
   let chosen;
   if (blockId !== undefined && blockId !== null) {
     if (!scope.blockIds.has(blockId)) throw new NotFoundError("exam.errors.doneEarlier.noBlock");
-    chosen = all.filter((item) => item.blockId === blockId);
+    // Of a block, what the course's line uses (`block-page-offers`): a page it does not use counts for nothing, so it is not marked with the block.
+    chosen = all.filter((item) => item.blockId === blockId && scope.holds(item));
   } else {
     if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new InvalidInputError("exam.errors.doneEarlier.what");
     chosen = items.map((wanted) => {
