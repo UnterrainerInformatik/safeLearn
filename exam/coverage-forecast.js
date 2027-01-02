@@ -22,6 +22,10 @@
  * - `notTaught`: none of these. This is the warning, and per block it says
  *   why (`reasonOf`).
  *
+ * The legal competences are those of the regulation the class's line belongs
+ * to; what was held or assessed under another regulation counts for the
+ * counterpart (`counterpartsIn` in `exam/regulations.js`).
+ *
  * How it stands to its neighbours: the floor (`exam/floor.js`) checks the
  * plan of a line and not a class, and what is below it is not told here; the
  * board's fillings follow a key date and count pages, the forecast is always
@@ -30,14 +34,15 @@
  */
 
 import { coursesOfCohort, heldItemsOf, heldUntil } from "./class-board.js";
-import { currentYear, getCourse, gradeOfClass, NotFoundError, now, programmeOfClass, viennaToday } from "./classes.js";
-import { competencesOfCourse, coveredEarlier, coversOf, legalCompetencesOf, owed } from "./competences.js";
+import { cohortOf, currentYear, getCourse, gradeOfClass, NotFoundError, now, programmeOfClass, viennaToday } from "./classes.js";
+import { competencesOfCourse, coveredEarlier, coversOf, legalCompetencesOfLine, owed } from "./competences.js";
 import { courseScope } from "./course-scope.js";
 import { stillAssessing } from "./gradebook.js";
-import { lineIdOfCourse } from "./lines.js";
+import { lineIdOfCourse, lineRow } from "./lines.js";
 import { comingOf } from "./plan.js";
 import { doneEarlier } from "./planned-setup.js";
 import { getProgramme } from "./programmes.js";
+import { counterpartsIn, entryOfClass } from "./regulations.js";
 import { subjectFamilies } from "./subject-colours.js";
 import { assessedOverStretches } from "./takeover.js";
 
@@ -109,18 +114,23 @@ function reasonOf(items, coming, notDone) {
  * - `earlier`: a map from the id to `{ year, taught }`, the school year's
  *   name and whether something of it was held then; of several years the last
  *   in which something was taught, else the last;
+ * `counterpart` translates a legal competence of an earlier line's regulation
+ * into the one told (`counterpartsIn`); one without a counterpart is told
+ * nowhere here.
+ *
  * - `unknownGrades`: the grades below the class's in which its line teaches
  *   something that covers a competence and for which the instance holds no
  *   course of the class in the curriculum.
  */
-function openFromEarlier(db, course, all, here, covered) {
+function openFromEarlier(db, course, all, here, covered, counterpart) {
   const earlier = new Map();
   const before = all.filter((each) => each.year.startsOn < course.year.startsOn);
   for (const each of before) {
     const then = ofTheYear(db, each);
     const held = heldUntil(db, [each], each.year.endsOn);
-    for (const [id, { blocks }] of then.legal) {
-      if (here.legal.has(id) || covered.has(id)) continue;
+    for (const [legalId, { blocks }] of then.legal) {
+      const id = counterpart(legalId);
+      if (id === null || here.legal.has(id) || covered.has(id)) continue;
       const taught = blocks.some((blockId) => (then.items.get(blockId) ?? []).some((item) => holds(held, item)));
       if (taught || !earlier.get(id)?.taught) earlier.set(id, { year: each.year.name, taught });
     }
@@ -146,11 +156,14 @@ function subjectForecast(db, courses, { periods, at, today }) {
   // A class without a grade is no class over the years: its courses are read alone, by their own line (design 4).
   const all = course.cohort ? coursesOfCohort(db, course.cohort, curriculumId) : courses;
   const stretches = course.cohort ? undefined : [{ from: null, until: null, lineId: here.lineId, own: false, name: null }];
+  // Everything is told by the regulation of the line that holds for the class (`regulations`).
+  const counterpart = counterpartsIn(db, curriculumId, lineRow(db, here.lineId).regulation_id);
   const assessed = new Set();
   const covered = new Set();
   const cover = (id, legalId) => {
     assessed.add(id);
-    if (legalId !== null && legalId !== undefined) covered.add(legalId);
+    const here = counterpart(legalId);
+    if (here !== null) covered.add(here);
   };
   for (const each of assessedOverStretches(db, course.cohort, curriculumId, today, { courses: all, ...(stretches ? { stretches } : {}) }).values()) if (each.assessed) cover(each.id, each.legalId);
   for (const each of all) {
@@ -168,7 +181,7 @@ function subjectForecast(db, courses, { periods, at, today }) {
   const blind = periods.length === 0 || courses.some((each) => !each.forecast);
 
   const counts = { covered: 0, toAssess: 0, noForecast: 0, notTaught: 0, earlier: 0 };
-  const named = legalCompetencesOf(db, curriculumId).map(({ id, number, name, grade }) => ({ id, number, name, grade }));
+  const named = legalCompetencesOfLine(db, here.lineId).map(({ id, number, name, grade }) => ({ id, number, name, grade }));
   const legal = named
     .filter(({ id }) => here.legal.has(id))
     .map((each) => {
@@ -186,7 +199,7 @@ function subjectForecast(db, courses, { periods, at, today }) {
       return { ...told, blocks: blocks.map((blockId) => ({ ...placed(blockId), ...reasonOf(here.items.get(blockId) ?? [], coming, held.notDone) })), later: later.map((place) => placed(place.id)) };
     });
 
-  const { earlier: open, unknownGrades } = openFromEarlier(db, course, all, here, covered);
+  const { earlier: open, unknownGrades } = openFromEarlier(db, course, all, here, covered, counterpart);
   const earlier = named.filter(({ id }) => open.has(id)).map((each) => ({ ...each, ...open.get(each.id) }));
   counts.earlier = earlier.length;
   if (legal.length === 0 && earlier.length === 0) return null;
@@ -230,7 +243,7 @@ function subjectForecast(db, courses, { periods, at, today }) {
  * `periods` are the school's, `at` is now. Who may ask is decided by the
  * routes and the MCP tools: the teachers who see the class, and no student.
  */
-export function forecastOfClass(db, classId, { curriculumId = null, periods = [], at = now(), familyOf = subjectFamilies(db), order = null } = {}) {
+export function forecastOfClass(db, classId, { curriculumId = null, periods = [], at = now(), familyOf = subjectFamilies(db) } = {}) {
   const row = Number.isInteger(classId) ? db.prepare("SELECT * FROM class WHERE id = ?").get(classId) : null;
   if (!row) throw new NotFoundError("exam.errors.classes.noClass", { id: classId });
   const year = currentYear(db);
@@ -238,8 +251,9 @@ export function forecastOfClass(db, classId, { curriculumId = null, periods = []
   const courses = db.prepare("SELECT id FROM course WHERE class_id = ? AND curriculum_id IS NOT NULL ORDER BY id").all(classId).map((each) => getCourse(db, each.id));
   const answer = { classId: row.id, name: row.name, grade: gradeOfClass(row.name), current, subjects: [] };
   if (!current) return answer;
-  const programme = order === null ? programmeOfClass(db, row.name) : null;
-  const places = order ?? (programme ? getProgramme(db, programme.id).subjects.map((subject) => subject.curriculumId) : []);
+  const programme = programmeOfClass(db, row.name);
+  // The table of lessons that holds for the class (`regulations`).
+  const places = programme ? getProgramme(db, programme.id, null, { entry: entryOfClass(cohortOf(row.name, year), year) }).subjects.map((subject) => subject.curriculumId) : [];
   const byCurriculum = new Map();
   for (const course of courses) if (curriculumId === null || course.curriculumId === curriculumId) byCurriculum.set(course.curriculumId, [...(byCurriculum.get(course.curriculumId) ?? []), course]);
   const today = viennaToday(at);
@@ -263,9 +277,8 @@ export function forecastOfClass(db, classId, { curriculumId = null, periods = []
  */
 export function forecastOfProgramme(db, programmeId, who = null, { periods = [], at = now() } = {}) {
   const programme = getProgramme(db, programmeId, who?.scope ?? null);
-  const order = programme.subjects.map((subject) => subject.curriculumId);
   const familyOf = subjectFamilies(db);
-  const classes = programme.classes.map((klass) => forecastOfClass(db, klass.id, { periods, at, familyOf, order })).sort((a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }));
+  const classes = programme.classes.map((klass) => forecastOfClass(db, klass.id, { periods, at, familyOf })).sort((a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }));
   const subjects = classes.flatMap((klass) => klass.subjects);
   return {
     classes,

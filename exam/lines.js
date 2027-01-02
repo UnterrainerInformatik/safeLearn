@@ -15,10 +15,20 @@
  * places in `class-curriculum.js`, its competences, links and ticks in
  * `competences.js`. This module holds the lines themselves, who follows which,
  * the cut and the way back, and who may change one (`mayChangeLine`).
+ *
+ * A line belongs to one regulation of its curriculum (`regulations`,
+ * two-regulations design 4), named when it is made and never changed: a
+ * class's copy to that of the line it was copied from. Each regulation has a
+ * default line of its own, and a class chooses among the lines of the
+ * regulation that holds for it (`regulationFor`). A class that chose its line
+ * before its regulation was started keeps it, and everything of the class is
+ * read by that line's regulation.
  */
 
 import { classesOfCohort, ConflictError, dateParam, ForbiddenError, inTransaction, InvalidInputError, lessonTeacherName, NotFoundError, now, problemAt, seesClass, viennaToday } from "./classes.js";
 import { currentClassOf, dayBefore, hasItemUse, hasOffered, itemUseOf, pageTitle, placesOf, refuseClosedLine, teachesIn } from "./class-curriculum.js";
+import { settleLine } from "./competences.js";
+import { counterpartsIn, entryOfClass, hasRegulations, regulationFor, regulationMeant, regulationOf, regulationsOf } from "./regulations.js";
 
 const nameMax = 80;
 const ownersMax = 30;
@@ -81,34 +91,37 @@ const cohortOfLine = (row) => (row.class_letters === null ? null : { letters: ro
  * the line it is a copy of or null. A class's copy has `name` null and no
  * owners, and says `own: true`, `cohort`, `cutAt` (the day it was cut loose,
  * an ISO date) and `copiedFrom` as `{ id, name, gone }`: `gone` when that line
- * was deleted since, `id` null then; null for a copy of nothing.
+ * was deleted since, `id` null then; null for a copy of nothing. Both say
+ * `regulationId`, the regulation the line belongs to, and `default` is
+ * whether it is that regulation's default line.
  */
 export function lineView(db, row) {
   const from = row.copied_from === null ? null : db.prepare("SELECT id, name FROM line WHERE id = ?").get(row.copied_from);
   if (row.name === null) {
     const copiedFrom = from ? { id: from.id, name: from.name, gone: false } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null;
-    return { id: row.id, curriculumId: row.curriculum_id, name: null, owners: [], default: false, own: true, cohort: cohortOfLine(row), cutAt: row.cut_at === null ? null : row.cut_at.slice(0, 10), closedAt: row.closed_at ? viennaToday(row.closed_at) : null, copiedFrom };
+    return { id: row.id, curriculumId: row.curriculum_id, regulationId: row.regulation_id ?? null, name: null, owners: [], default: false, own: true, cohort: cohortOfLine(row), cutAt: row.cut_at === null ? null : row.cut_at.slice(0, 10), closedAt: row.closed_at ? viennaToday(row.closed_at) : null, copiedFrom };
   }
-  const isDefault = db.prepare("SELECT 1 FROM curriculum WHERE id = ? AND default_line_id = ?").get(row.curriculum_id, row.id) !== undefined;
-  return { id: row.id, curriculumId: row.curriculum_id, name: row.name, owners: ownersOf(db, row.id), default: isDefault, copiedFrom: from ? { id: from.id, name: from.name } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null };
+  const isDefault = regulationsOf(db, row.curriculum_id).some((regulation) => regulation.defaultLineId === row.id);
+  return { id: row.id, curriculumId: row.curriculum_id, regulationId: row.regulation_id ?? null, name: row.name, owners: ownersOf(db, row.id), default: isDefault, copiedFrom: from ? { id: from.id, name: from.name } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null };
 }
 
 /** One line (`lineView`), a teachers' line or a class's copy. */
 export const getLine = (db, id) => lineView(db, lineRow(db, id));
 
-/** The teachers' lines of a curriculum by name (`lineView`); a class's copy is not among them. */
-export function linesOf(db, curriculumId) {
+/** The teachers' lines of a curriculum by name (`lineView`), with `regulationId` those of that regulation alone; a class's copy is not among them. */
+export function linesOf(db, curriculumId, regulationId = null) {
   if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return [];
   return db
     .prepare("SELECT * FROM line WHERE curriculum_id = ? AND name IS NOT NULL ORDER BY name COLLATE NOCASE, id")
     .all(curriculumId)
+    .filter((row) => regulationId === null || row.regulation_id === regulationId)
     .map((row) => lineView(db, row));
 }
 
-/** The id of a curriculum's default line, or null. */
-export function defaultLineId(db, curriculumId) {
+/** The id of the default line of a curriculum for the classes that started in `entry`, or null: that of their regulation (`regulationFor`), without a year that of the classes that start in the current school year. */
+export function defaultLineId(db, curriculumId, entry = null) {
   if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return null;
-  return db.prepare("SELECT default_line_id FROM curriculum WHERE id = ?").get(curriculumId)?.default_line_id ?? null;
+  return regulationFor(db, curriculumId, entry)?.defaultLineId ?? null;
 }
 
 /** Owners with their names from the directory `people`: `[{ username, name }]`. */
@@ -131,24 +144,31 @@ function stretchRows(db, cohort, curriculumId) {
 /** The row of `class_line` that holds for the class on `date`: the one with the latest day on or before it. ISO days sort as text, and the empty day before each. Null for a class that chose nothing. */
 const classLineRow = (db, cohort, curriculumId, date = viennaToday()) => stretchRows(db, cohort, curriculumId).findLast((row) => (row.from_date ?? "") <= date) ?? null;
 
+/** The row of the line the class chose or holds as its own copy today, or null for a class that chose none and so follows its regulation's default line. */
+export function chosenLine(db, cohort, curriculumId, today = viennaToday()) {
+  const chosen = classLineRow(db, cohort, curriculumId, today);
+  return chosen === null ? null : (db.prepare("SELECT * FROM line WHERE id = ?").get(chosen.line_id) ?? null);
+}
+
 /**
  * The line that holds for the class over the years `cohort` in curriculum
  * `curriculumId` on `date`, today without one (design 1, line-takeover design
- * 1): the one chosen for it or its own copy, else the curriculum's default
- * line, else null - then the class is taught where the school places the
- * blocks and owes no competence. For a day in a stretch that ended it is the
- * class's closed copy of what it followed then. A class without a grade,
- * `cohort` null, follows the default line. Answers the line's row.
+ * 1): the one chosen for it or its own copy, else the default line of the
+ * regulation that holds for the class (`regulations`), else null - then the
+ * class is taught where the school places the blocks and owes no competence.
+ * For a day in a stretch that ended it is the class's closed copy of what it
+ * followed then. A class without a grade, `cohort` null, chose none; `entry`
+ * then says the year it started in (`entryOfClass`). Answers the line's row.
  */
-export function effectiveLine(db, cohort, curriculumId, date = viennaToday()) {
+export function effectiveLine(db, cohort, curriculumId, date = viennaToday(), entry = cohort?.entry ?? null) {
   if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return null;
   const chosen = classLineRow(db, cohort, curriculumId, date);
-  const id = chosen?.line_id ?? defaultLineId(db, curriculumId);
+  const id = chosen?.line_id ?? defaultLineId(db, curriculumId, entry);
   return id === null ? null : (db.prepare("SELECT * FROM line WHERE id = ?").get(id) ?? null);
 }
 
 /** The id of `effectiveLine`, or null. */
-export const effectiveLineId = (db, cohort, curriculumId, date = viennaToday()) => effectiveLine(db, cohort, curriculumId, date)?.id ?? null;
+export const effectiveLineId = (db, cohort, curriculumId, date = viennaToday(), entry = cohort?.entry ?? null) => effectiveLine(db, cohort, curriculumId, date, entry)?.id ?? null;
 
 /**
  * The day a course reads its class's line by (line-takeover design 6): the
@@ -165,7 +185,7 @@ export function dayOfCourse(course, today = viennaToday()) {
 export function lineIdOfCourse(db, course, today = viennaToday()) {
   if (course.lineId !== undefined) return course.lineId;
   const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
-  return effectiveLineId(db, course.cohort ?? null, curriculumId, dayOfCourse(course, today));
+  return effectiveLineId(db, course.cohort ?? null, curriculumId, dayOfCourse(course, today), entryOfClass(course.cohort, course.year));
 }
 
 /**
@@ -210,7 +230,7 @@ export function stretchesOf(db, cohort, curriculumId) {
       by: row?.by ?? null,
     };
   };
-  if (rows.length === 0) return [told(null, defaultLineId(db, curriculumId), null)];
+  if (rows.length === 0) return [told(null, defaultLineId(db, curriculumId, cohort?.entry ?? null), null)];
   return rows.map((row, index) => told(row, row.line_id, index + 1 < rows.length ? dayBefore(rows[index + 1].from_date) : null));
 }
 
@@ -219,19 +239,25 @@ export function stretchesOf(db, cohort, curriculumId) {
  * own, history }` - `line` (`lineView`) of the line that holds today or null,
  * `chosen` whether it was chosen for the class (else it is the default line),
  * `own` whether it is the class's copy, and `history`, the class's stretches
- * (`stretchesOf`).
+ * (`stretchesOf`). When the line belongs to another regulation than the one
+ * that holds for the class - it was chosen before that one was started -,
+ * `otherRegulation` says so: `{ line, class }`, the starting years of both as
+ * `{ id, from, until }`.
  */
 export function classLineOf(db, cohort, curriculumId, today = viennaToday()) {
   const row = effectiveLine(db, cohort, curriculumId, today);
   const chosen = classLineRow(db, cohort, curriculumId, today) !== null;
-  return { line: row ? lineView(db, row) : null, chosen, own: row !== null && row.name === null, history: stretchesOf(db, cohort, curriculumId) };
+  const holds = regulationFor(db, curriculumId, cohort?.entry ?? null);
+  const years = ({ id, from, until }) => ({ id, from, until });
+  const other = row !== null && hasRegulations(db) && row.regulation_id !== holds.id ? { otherRegulation: { line: years(regulationOf(db, row.regulation_id)), class: years(holds) } } : {};
+  return { line: row ? lineView(db, row) : null, chosen, own: row !== null && row.name === null, history: stretchesOf(db, cohort, curriculumId), ...other };
 }
 
 /**
  * The lines proposed for a class in a curriculum (`curriculum-lines`, "A
- * class follows a line"): those owned by a teacher the timetable names for
- * that subject in the class of the current school year. Only proposed: none
- * is chosen by this.
+ * class follows a line"): those of the class's regulation owned by a teacher
+ * the timetable names for that subject in the class of the current school
+ * year. Only proposed: none is chosen by this.
  */
 export function proposedLines(db, cohort, curriculumId) {
   const klass = currentClassOf(db, cohort);
@@ -242,15 +268,15 @@ export function proposedLines(db, cohort, curriculumId) {
       .all(klass.id, curriculumId)
       .map((row) => row.username)
   );
-  return linesOf(db, curriculumId).filter((line) => line.owners.some((owner) => teachers.has(owner)));
+  return linesOf(db, curriculumId, regulationFor(db, curriculumId, cohort.entry)?.id ?? null).filter((line) => line.owners.some((owner) => teachers.has(owner)));
 }
 
 /**
  * The classes that follow line `lineId`, each as the class over its years
  * with the class of the current school year where there is one: `[{ cohort,
  * classId, name }]`, by name. A class that chose none follows the default
- * line and is listed for it, as far as it has a course that uses the
- * curriculum. `name` is the current class's name, else the newest one's.
+ * line of its regulation and is listed for it, as far as it has a course that
+ * uses the curriculum. `name` is the current class's name, else the newest one's.
  */
 export function followersOf(db, lineId) {
   const row = lineRow(db, lineId);
@@ -264,14 +290,15 @@ export function followersOf(db, lineId) {
     found.set(key, { cohort, classId: shown?.id ?? null, name: shown?.name ?? cohort.letters });
   };
   for (const each of db.prepare("SELECT letters, entry FROM class_line WHERE line_id = ?").all(lineId)) add({ letters: each.letters, entry: each.entry });
-  if (defaultLineId(db, row.curriculum_id) === lineId) {
-    // Every class with a course of the curriculum that chose nothing.
+  const regulation = regulationsOf(db, row.curriculum_id).find((each) => each.defaultLineId === lineId);
+  if (regulation) {
+    // Every class with a course of the curriculum that the line's regulation holds for and that chose nothing.
     const classes = db.prepare("SELECT DISTINCT c.name, y.starts_on FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ?").all(row.curriculum_id);
     for (const klass of classes) {
       const grade = /^[1-9]/.test(klass.name) ? Number(klass.name[0]) : null;
       if (grade === null || klass.name.length < 2) continue;
       const cohort = { letters: klass.name.slice(1), entry: Number(klass.starts_on.slice(0, 4)) - grade + 1 };
-      if (classLineRow(db, cohort, row.curriculum_id) === null) add(cohort);
+      if (regulationFor(db, row.curriculum_id, cohort.entry).id === regulation.id && classLineRow(db, cohort, row.curriculum_id) === null) add(cohort);
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }));
@@ -364,10 +391,36 @@ const everyHeldTable = Object.freeze([
 const heldTables = (db) => everyHeldTable.filter(({ table }) => (table !== "line_block_left" || hasOffered(db)) && (table !== "line_item_use" || hasItemUse(db)));
 
 /** Copies what line `fromId` holds into line `toId`, which holds nothing: the places and with them the offered blocks it takes, what it leaves out, the pages it takes and leaves out, the competences under their ids, the links and the ticks. */
-function copyHeld(db, fromId, toId) {
-  for (const { table, columns } of heldTables(db)) {
-    db.prepare(`INSERT INTO ${table} (line_id, ${columns.join(", ")}) SELECT ?, ${columns.join(", ")} FROM ${table} WHERE line_id = ?`).run(toId, fromId);
+function copyHeld(db, fromId, toId, except = []) {
+  for (const { table } of heldTables(db)) if (!except.includes(table)) copyTable(db, table, fromId, toId);
+}
+
+/** Copies the rows of one of the tables of `everyHeldTable` from line `fromId` into line `toId`. */
+function copyTable(db, table, fromId, toId) {
+  const columns = everyHeldTable.find((each) => each.table === table).columns.join(", ");
+  db.prepare(`INSERT INTO ${table} (line_id, ${columns}) SELECT ?, ${columns} FROM ${table} WHERE line_id = ?`).run(toId, fromId);
+}
+
+/**
+ * Hangs what line `fromId` holds, copied into `toId` of another regulation,
+ * under the legal competences of that regulation (`regulations`, "Two
+ * regulations meet in the legal competences they share"): each competence
+ * under the counterpart of its legal competence, and one whose legal
+ * competence has none there under none, with the grade it was taught in as
+ * its own. Places, links and ticks hang on the competence and are copied as
+ * they are.
+ */
+function copyHeldAcross(db, from, toId, regulationId) {
+  copyHeld(db, from.id, toId, ["line_competence", "line_block_competence", "competence_page", "competence_setup"]);
+  const counterpart = counterpartsIn(db, from.curriculum_id, regulationId);
+  const taughtIn = db.prepare("SELECT COALESCE(taught_grade, grade) AS grade FROM legal_competence WHERE id = ?");
+  for (const row of db.prepare("SELECT * FROM line_competence WHERE line_id = ? ORDER BY position, competence_id").all(from.id)) {
+    const legalId = counterpart(row.legal_id);
+    // A grade of its own that is where its legal competence is taught now is none (`competences.js`).
+    const grade = legalId !== null ? (row.grade === taughtIn.get(legalId).grade ? null : row.grade) : (row.grade ?? taughtIn.get(row.legal_id).grade);
+    putRow(db, "line_competence", { ...row, line_id: toId, legal_id: legalId, grade });
   }
+  for (const table of ["line_block_competence", "competence_page", "competence_setup"]) copyTable(db, table, from.id, toId);
 }
 
 /**
@@ -375,21 +428,44 @@ function copyHeld(db, fromId, toId) {
  * `copyOf` as a copy of that teachers' line of the same curriculum, with its
  * places, its competences - the same ones, under their ids -, its links and
  * its ticks. `by.username` becomes its owner. Answers its id.
+ *
+ * `regulationId` is the regulation it belongs to (`curriculum-lines`, "A
+ * curriculum holds lines"): without one that of the line copied, else the
+ * curriculum's only one, and refused where it holds several. A copy into
+ * another regulation than the line's stands under that one's legal
+ * competences (`copyHeldAcross`; `unlinkedByCopy` names what has none there)
+ * and is refused when a grade would hold too many competences.
  */
-export function createLine(db, curriculumId, { name, copyOf = null } = {}, by = null) {
+export function createLine(db, curriculumId, { name, copyOf = null, regulationId = null } = {}, by = null) {
   curriculumRow(db, curriculumId);
   const checked = checkedName(name);
   const from = copyOf === null || copyOf === undefined ? null : teachersLine(db, copyOf);
   if (from && from.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  const regulation = regulationMeant(db, curriculumId, regulationId ?? from?.regulation_id ?? null);
   return inTransaction(db, () => {
     refuseTaken(db, curriculumId, checked);
     const id = Number(
-      db.prepare("INSERT INTO line (curriculum_id, name, copied_from, copied_from_name, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(curriculumId, checked, from?.id ?? null, from?.name ?? null, by?.username ?? null, now()).lastInsertRowid
+      db.prepare("INSERT INTO line (curriculum_id, regulation_id, name, copied_from, copied_from_name, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(curriculumId, regulation.id, checked, from?.id ?? null, from?.name ?? null, by?.username ?? null, now()).lastInsertRowid
     );
     if (by?.username) db.prepare("INSERT INTO line_owner (line_id, username) VALUES (?, ?)").run(id, String(by.username).toLowerCase());
-    if (from) copyHeld(db, from.id, id);
+    if (from && from.regulation_id === regulation.id) copyHeld(db, from.id, id);
+    else if (from) {
+      copyHeldAcross(db, from, id, regulation.id);
+      settleLine(db, id);
+    }
     return id;
   });
+}
+
+/** The competences line `lineId` holds without a legal competence though the line it was copied from has them under one: what a copy into another regulation left open. `[{ id, name }]` in the line's order. */
+export function unlinkedByCopy(db, lineId) {
+  return db
+    .prepare(
+      `SELECT h.competence_id AS id, h.name FROM line k JOIN line_competence h ON h.line_id = k.id JOIN line_competence o ON o.line_id = k.copied_from AND o.competence_id = h.competence_id
+       WHERE k.id = ? AND h.legal_id IS NULL AND o.legal_id IS NOT NULL ORDER BY h.position, h.competence_id`
+    )
+    .all(lineId)
+    .map((row) => ({ ...row }));
 }
 
 /**
@@ -434,8 +510,8 @@ export function updateLine(db, id, { name, owners } = {}, { admin = false } = {}
 }
 
 /**
- * Deletes a teachers' line with everything it holds. Refused while it is the
- * curriculum's default line, and while a class chose it: the refusal names
+ * Deletes a teachers' line with everything it holds. Refused while it is its
+ * regulation's default line, and while a class chose it: the refusal names
  * those classes, in `params.classes` and as the list `classes`. A class's
  * copy of it stays and says that its line is gone. A competence no other line
  * holds goes with it, and the gradebook's ticks that name it. Answers
@@ -443,7 +519,7 @@ export function updateLine(db, id, { name, owners } = {}, { admin = false } = {}
  */
 export function deleteLine(db, id) {
   const row = teachersLine(db, id);
-  if (defaultLineId(db, row.curriculum_id) === id) throw new ConflictError("exam.errors.lines.isDefault", { name: row.name });
+  if (lineView(db, row).default) throw new ConflictError("exam.errors.lines.isDefault", { name: row.name });
   const classes = choosersOf(db, id);
   if (classes.length > 0) {
     const error = new ConflictError("exam.errors.lines.followed", { name: row.name, classes: classes.map((each) => each.name).join(", ") });
@@ -456,12 +532,20 @@ export function deleteLine(db, id) {
   return { deleted: id, name: row.name };
 }
 
-/** Sets curriculum `curriculumId`'s default line to the teachers' line `lineId` of it, or with null to none. An admin's, which the caller sees to. */
-export function setDefaultLine(db, curriculumId, lineId) {
+/**
+ * Makes the teachers' line `lineId` of curriculum `curriculumId` the default
+ * line of the regulation it belongs to; with null the regulation
+ * `regulationId` has none, which has to be named where the curriculum holds
+ * several. An admin's, which the caller sees to. Answers `{ curriculumId,
+ * defaultLineId }`, and `regulationId` where there are several.
+ */
+export function setDefaultLine(db, curriculumId, lineId, { regulationId = null } = {}) {
   curriculumRow(db, curriculumId);
-  if (lineId !== null && teachersLine(db, lineId).curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
-  db.prepare("UPDATE curriculum SET default_line_id = ? WHERE id = ?").run(lineId, curriculumId);
-  return { curriculumId, defaultLineId: lineId };
+  const line = lineId === null ? null : teachersLine(db, lineId);
+  if (line && (line.curriculum_id !== curriculumId || (regulationId !== null && line.regulation_id !== regulationId))) throw new NotFoundError("exam.errors.lines.none");
+  const regulation = regulationMeant(db, curriculumId, line?.regulation_id ?? regulationId);
+  db.prepare("UPDATE curriculum_regulation SET default_line_id = ? WHERE id = ?").run(lineId, regulation.id);
+  return { curriculumId, defaultLineId: lineId, ...(regulationsOf(db, curriculumId).length > 1 ? { regulationId: regulation.id } : {}) };
 }
 
 // ------------------------------------------------ the cut and the way back
@@ -471,7 +555,8 @@ export function setDefaultLine(db, curriculumId, lineId) {
  * `curriculumId` (`curriculum-lines`, "A class that is planned for itself
  * holds a copy"): the class gets a copy of the line it follows as it stands,
  * an empty one when it follows none, and follows that from now on. A class
- * that holds its copy already keeps it. Call it inside the transaction of the
+ * that holds its copy already keeps it. The copy belongs to the regulation of
+ * the line it is made from, an empty one to the class's. Call it inside the transaction of the
  * class's change, so a refused change leaves the class following. Answers
  * `{ lineId, cut, from }`: the copy's id, whether this call made it, and the
  * line it was cut from as `{ id, name }` or null.
@@ -484,13 +569,16 @@ export function cutLoose(db, cohort, curriculumId, by = null, today = viennaToda
   const at = now();
   const id = Number(
     db
-      .prepare("INSERT INTO line (curriculum_id, class_letters, class_entry, copied_from, copied_from_name, cut_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(curriculumId, cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
+      .prepare("INSERT INTO line (curriculum_id, regulation_id, class_letters, class_entry, copied_from, copied_from_name, cut_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(curriculumId, regulationOfCopy(db, cohort, curriculumId, followed), cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
   );
   if (followed) copyHeld(db, followed.id, id);
   chooseForToday(db, cohort, curriculumId, id, by, at, today);
   return { lineId: id, cut: true, from: followed ? { id: followed.id, name: followed.name } : null };
 }
+
+/** The regulation a class's copy belongs to: that of the line it is made from, for an empty one the class's own. */
+const regulationOfCopy = (db, cohort, curriculumId, followed) => followed?.regulation_id ?? regulationFor(db, curriculumId, cohort.entry).id;
 
 /** Writes line `lineId` as the line of the stretch that holds today: into its row, or as the class's first row, which holds from the start. Earlier stretches are not touched (line-takeover design 4). */
 function chooseForToday(db, cohort, curriculumId, lineId, by, at, today) {
@@ -553,9 +641,16 @@ function lossOf(db, own, target) {
   return { competences, places, blocks, pages };
 }
 
+/** Refuses a line (its row) of another regulation than the one that holds for the class (`regulations`): a class chooses among the lines of its own. */
+function refuseOtherRegulation(db, cohort, target) {
+  const holds = regulationFor(db, target.curriculum_id, cohort.entry);
+  if (target.regulation_id !== holds.id) throw new ConflictError("exam.errors.lines.otherRegulation", { name: target.name, year: cohort.entry });
+}
+
 /**
  * Lets the class over the years `cohort` follow the teachers' line `lineId`
  * of curriculum `curriculumId` (`curriculum-lines`, "A class follows a line").
+ * Refused for a line of another regulation than the class's.
  *
  * A class that follows a line or none is switched at once: `{ followed: true,
  * line }`. A class planned for itself would lose its copy: without `confirm`
@@ -567,6 +662,7 @@ export function followLine(db, cohort, curriculumId, lineId, { confirm = false, 
   if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
   const target = teachersLine(db, lineId);
   if (target.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  refuseOtherRegulation(db, cohort, target);
   const followed = effectiveLine(db, cohort, curriculumId, today);
   const own = followed && followed.name === null ? followed : null;
   if (own && confirm !== true) return { followed: false, line: lineView(db, target), loses: lossOf(db, own, target) };
@@ -631,8 +727,8 @@ function closeStretch(db, cohort, curriculumId, by, at, today) {
   // No `cut_at`: the class was never cut loose for this copy, which marks it as made here (`madeByClosing`).
   const id = Number(
     db
-      .prepare("INSERT INTO line (curriculum_id, class_letters, class_entry, copied_from, copied_from_name, closed_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(curriculumId, cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
+      .prepare("INSERT INTO line (curriculum_id, regulation_id, class_letters, class_entry, copied_from, copied_from_name, closed_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(curriculumId, regulationOfCopy(db, cohort, curriculumId, followed), cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
   );
   if (followed) copyHeld(db, followed.id, id);
   // Who chose the line of that stretch, and when, stays with its row.
@@ -649,8 +745,8 @@ function closeStretch(db, cohort, curriculumId, by, at, today) {
  * begins. Nothing is lost, so nothing is confirmed: no lesson, no column, no
  * tick and no copy of the class goes.
  *
- * Refused for a day a change does not accept (`checkedDay`), and for the line
- * that already holds. `today` is the check's own day. Answers `{ changed:
+ * Refused for a day a change does not accept (`checkedDay`), for a line of
+ * another regulation than the class's, and for the line that already holds. `today` is the check's own day. Answers `{ changed:
  * true, from, line, stretches }`.
  */
 export function changeLineFrom(db, cohort, curriculumId, lineId, date, by = null, { today = viennaToday() } = {}) {
@@ -658,6 +754,7 @@ export function changeLineFrom(db, cohort, curriculumId, lineId, date, by = null
   if (!hasStretches(db)) throw new NotFoundError("exam.errors.lines.none");
   const target = teachersLine(db, lineId);
   if (target.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  refuseOtherRegulation(db, cohort, target);
   const held = classLineRow(db, cohort, curriculumId, today);
   const day = checkedDay(db, date, held?.from_date ?? "", today);
   if (effectiveLineId(db, cohort, curriculumId, today) === lineId) throw new ConflictError("exam.errors.takeover.same", { name: target.name });
@@ -751,7 +848,7 @@ export function takeBackLineChange(db, cohort, curriculumId, { confirm = false, 
     if (!back) db.prepare("UPDATE line SET closed_at = NULL, cut_at = COALESCE(cut_at, ?) WHERE id = ?").run(now(), copy.id);
     else {
       // A first stretch on the default line was no choice: the class follows the default line again, whatever it becomes.
-      const chosen = source !== null && !(before.from_date === "" && before.by === null && defaultLineId(db, curriculumId) === source.id);
+      const chosen = source !== null && !(before.from_date === "" && before.by === null && defaultLineId(db, curriculumId, cohort.entry) === source.id);
       if (chosen) db.prepare("UPDATE class_line SET line_id = ? WHERE letters = ? AND entry = ? AND curriculum_id = ? AND from_date = ?").run(source.id, ...key, before.from_date);
       // Its row, where it still points to the copy, goes with the copy.
       db.prepare("DELETE FROM line WHERE id = ?").run(copy.id);

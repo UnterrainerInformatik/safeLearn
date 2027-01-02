@@ -214,10 +214,12 @@ function twoClasses(db) {
   curriculum.line = defaultLine(db, curriculum.id);
   curriculum.competence = addCompetence(db, curriculum.line, { name: "Shared", grade: 4 });
   // And a legal competence above it (`legal-competences`).
-  curriculum.legal = db.prepare("INSERT INTO legal_competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared law') RETURNING id").get(curriculum.id).id;
+  curriculum.legal = db.prepare("INSERT INTO legal_competence (curriculum_id, regulation_id, grade, position, name) SELECT curriculum_id, id, 4, 0, 'Shared law' FROM curriculum_regulation WHERE curriculum_id = ? RETURNING id").get(curriculum.id).id;
   // The study programme of the foreign class, by its name's ending (`study-programmes`), with the shared curriculum as its subject: its board lists the classes the session sees.
   curriculum.programme = db.prepare("INSERT INTO programme (name, code) VALUES ('Shared programme', 'zz') RETURNING id").get().id;
-  db.prepare("INSERT INTO programme_subject (programme_id, curriculum_id, position, lessons_4, lessons_5) VALUES (?, ?, 0, 2, 2)").run(curriculum.programme, curriculum.id);
+  db.prepare("INSERT INTO programme_subject (table_id, curriculum_id, position, lessons_4, lessons_5) SELECT id, ?, 0, 2, 2 FROM programme_table WHERE programme_id = ?").run(curriculum.id, curriculum.programme);
+  curriculum.table = db.prepare("SELECT id FROM programme_table WHERE programme_id = ?").get(curriculum.programme).id;
+  curriculum.regulation = db.prepare("SELECT id FROM curriculum_regulation WHERE curriculum_id = ?").get(curriculum.id).id;
   // Its forecast belongs to no class either (`lesson-forecast`).
   curriculum.forecast = db.prepare("INSERT INTO forecast (curriculum_id, grade, name) VALUES (?, 4, 'Shared') RETURNING id").get(curriculum.id).id;
   curriculum.forecastLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(curriculum.forecast).id;
@@ -291,6 +293,9 @@ function filled(routePath, fixture) {
     "forecast-entries": () => curriculum.forecastEntry,
     // A study programme belongs to no class (`study-programmes`): the walk goes to the one the foreign class's name ends in.
     programmes: () => curriculum.programme,
+    // Nor do its table of lessons and a regulation of its subject (`regulations`); both are an admin's to change.
+    "programme-tables": () => curriculum.table,
+    regulations: () => curriculum.regulation,
   };
   const byName = {
     testId: () => ((namesForeign = true), foreign.test.id),

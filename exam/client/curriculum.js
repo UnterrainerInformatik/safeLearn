@@ -61,6 +61,7 @@ import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.j
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
+import { regulationsHref } from "./regulations.js";
 import { CompetenceList, competenceName, competenceTexts, competenceTip, CompetenceTicks, gradeName, groupsOf, hideTip, legalName, textId, withLegal, withTip } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
 import { isUsed, openCompetenceIds, stillToAssess, testHintOf } from "./slide-groups.js";
@@ -235,7 +236,9 @@ class CurriculaView extends ExamElement {
             "p",
             { class: "sl-exam-curricula-programmes" },
             h("span", { class: "sl-exam-quiet" }, t("exam.curriculum.programmes")),
-            programmes.map((programme) => [" ", h("a", { href: programmeHref(programme.id), "data-programme": String(programme.id) }, programme.name)])
+            programmes.map((programme) => [" ", h("a", { href: programmeHref(programme.id), "data-programme": String(programme.id) }, programme.name)]),
+            " · ",
+            h("a", { href: regulationsHref(programmes[0].id), "data-to-regulations": "" }, t("exam.pages.regulations"))
           );
     const help = pageHelp({ id: "curricula", content: [h("p", {}, t("exam.curriculum.listHelp")), ...planningFlow()] });
     if (curricula.length === 0) {

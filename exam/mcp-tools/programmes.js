@@ -2,7 +2,7 @@
  * Study programmes and the class curriculum over MCP (`mcp-planning-tools`,
  * "Study programmes over MCP", "The class curriculum over MCP"), over the
  * services the board's routes call (`routes-board.js`) and with their gates:
- * the programmes and the needs are an admin's, a line is its owners' and an
+ * the programmes, their regulations and the needs are an admin's, a line is its owners' and an
  * admin's, a class's planning of a subject is an admin's and that of the
  * teacher the timetable names in the subject.
  *
@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 
-import { boardClass, boardOf } from "../class-board.js";
+import { boardClass, boardOf, boardRanges } from "../class-board.js";
 import { blockOf } from "../curriculum.js";
 import { itemUseOf, needsOf, needStates, pageTitle, placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, setLineItemUse } from "../class-curriculum.js";
 import { missingOf } from "../competences.js";
@@ -26,7 +26,8 @@ import { changeLineFrom, checkChangeDay, followLine, lineRow, mayChangeClass, mo
 import { compareLine } from "../takeover.js";
 import { recorded } from "../planning-marks.js";
 import { deleteProgramme, getProgramme, listProgrammes, setProgramme } from "../programmes.js";
-import { layersText, lineAddressing } from "./lines.js";
+import { deleteRegulation, planStart, setStartingYear, startRegulations } from "../regulations.js";
+import { layersText, lineAddressing, regulationsText } from "./lines.js";
 import { competenceViews, destroys, id, reads, writes } from "./shared.js";
 
 /** A day as a tool argument. */
@@ -112,8 +113,8 @@ const historyView = (history) =>
   history.map(({ from, until, lineId, name, own, copiedFrom, closed, closedAt }) => ({ from, until, lineId, name, own, copiedFrom: copiedFrom ?? null, ended: closed, ...(closed ? { copiedAt: closedAt } : {}) }));
 
 /** What a class follows in a subject: the line, or for a class planned for itself its own copy with since when and copied from which line; and its stretches. */
-function followsView({ line, chosen, own, history }) {
-  const stretches = history ? { history: historyView(history) } : {};
+function followsView({ line, chosen, own, history, otherRegulation }) {
+  const stretches = { ...(history ? { history: historyView(history) } : {}), ...(otherRegulation ? { otherRegulation } : {}) };
   if (own) return { line: { id: line.id, name: null, owners: [] }, chosen, own, since: line.cutAt ?? null, copiedFrom: line.copiedFrom ?? null, ...stretches };
   return { line: line ? { id: line.id, name: line.name, owners: line.owners } : null, chosen, own, ...stretches };
 }
@@ -129,7 +130,7 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
   /** The class of a write to its planning of a curriculum, refused unless the caller changes it. */
   const layerOf = async (req, classId, curriculumId) => {
     const klass = await classOf(req, classId);
-    if (!getProgramme(db, klass.programme.id).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+    if (!getProgramme(db, klass.programme.id, null, { entry: klass.cohort.entry }).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
     if (!mayChangeClass(db, await whoOf(req), klass.cohort, curriculumId)) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
     return klass;
   };
@@ -192,12 +193,14 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
       title: "Get a study programme",
       description:
         "Returns one study programme: `name`, `code`, `source`, its `subjects` in the order of the regulation's table of lessons - each a curriculum with `curriculumId`, `name`, `fullName` and `lessons`, the weekly lessons of the grades 1 to 5 " +
-        "(0: not taught in that grade) - and `classes`, the classes of the current school year that belong to it, as far as you see them (`id`, `name`, `grade`). Read a subject's blocks with get_class_curriculum or get_curriculum, and its lines with list_lines.",
+        "(0: not taught in that grade) - and `classes`, the classes of the current school year that belong to it, as far as you see them (`id`, `name`, `grade`). " +
+        "A programme holds one table of lessons (German Stundentafel) per starting year: where it holds more than one, `tables` lists them, the first one first, each with `id`, `from` (the calendar year its first classes start grade 1 in; null for the first), `until` (null: open), `source` and `subjects`, and each class says in `tableId` which one holds for it; " +
+        "`subjects` are then those of any table with the lessons of the newest that holds them, and `source` the newest's. Read a subject's blocks with get_class_curriculum or get_curriculum, and its lines with list_lines.",
       inputSchema: { programmeId: id("programme") },
       annotations: reads,
       handler: async ({ programmeId }, req) => {
         const programme = getProgramme(db, programmeId, await classScope(db, req));
-        return { ...programme, classes: programme.classes.map(({ id: classId, name, grade }) => ({ id: classId, name, grade })) };
+        return { ...programme, classes: programme.classes.map(({ id: classId, name, grade, tableId }) => ({ id: classId, name, grade, ...(tableId === undefined ? {} : { tableId }) })) };
       },
     }),
     tool({
@@ -206,11 +209,12 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
       description:
         "Tells what is below the floor in the lines (German Vorlage) of a curriculum and in the classes planned for themselves. The floor: in every line, each legal competence (Gesetzes-Kompetenz) of the curriculum needs at least one competence (Kernkompetenz), and a block the line uses has to cover at least one of them. " +
         "Name ONE of `programmeId` - every subject of that study programme, in the order of its table of lessons - or `curriculumId` - that curriculum alone; a call with neither or both is refused. " +
-        "Each curriculum answers `id`, `name`, `fullName`, `legalCompetences` (their number), `hasLine`, `lines` and `classes`. `lines` are its teachers' lines, the default line first: `id`, `name`, `owners`, `default`, `classes` (the classes that follow it, as far as you see them) and `followed` (whether any class follows it at all; a line nobody follows is a draft). " +
+        "Each curriculum answers `id`, `name`, `fullName`, `legalCompetences` (their number), `hasLine`, `regulations`, `lines` and `classes`. A line is held to the legal competences of the regulation (German Verordnung) it belongs to and to no others: `regulations` lists the curriculum's, the newest first, each with `id`, `from` and `until` (the years its classes start grade 1 in), `legalCompetences` (their number) and `hasLine`; " +
+        "every line and class names its own in `regulationId`, and the curriculum's own number is that of the regulation for the classes that start now. `lines` are its teachers' lines, the default line of each regulation first: `id`, `name`, `owners`, `default`, `classes` (the classes that follow it, as far as you see them) and `followed` (whether any class follows it at all; a line nobody follows is a draft). " +
         "`classes` are the classes planned for themselves in it today that have a class in the current school year, as far as you see them: `classId`, `name`, `lineId` (their own copy) and `copiedFrom`, the line the copy was made from. " +
         "Each line and class carries the two findings, named apart: `withoutCompetence`, the legal competences under which it holds no competence (`id`, `number` such as 5.3, `name`, `grade`), and `notCarried`, the legal competences that have competences none of which a block in use covers, each with its `competences` (`id`, `label`, `name`) and per competence `blocks`: " +
         "the blocks that cover it and are not used, with `reason` `left` (a block of the school's standard the line leaves out) or `notTaken` (an offered block it does not take); an empty `blocks` means no block covers that competence yet. One covered competence is enough: a legal competence with one carried and three missing competences is met. " +
-        "Called for a programme, each legal competence listed also says `outside`: the programme names no lessons of the subject in the grade the regulation names for it; and `summary` counts what is below the floor: `subjects`, `lines` (lines a class follows), `classes` (classes planned for themselves) and, apart, `unfollowedLines`. " +
+        "Called for a programme, each legal competence listed also says `outside`: no table of lessons for classes of that regulation names lessons of the subject in the grade the regulation names for it; and `summary` counts what is below the floor: `subjects`, `lines` (lines a class follows), `classes` (classes planned for themselves) and, apart, `unfollowedLines`. " +
         "Use it to know when the work is done after entering a regulation (set_legal_competences) or building a line (set_competences, set_block_competences): both lists of the line are empty then. " +
         "Being below the floor refuses nothing: such a line is still created, copied, followed and made the default line. The tool changes nothing, is computed now, and says nothing of what a class has held or assessed - that is check_coverage_forecast, get_class_curriculum, compare_class_line and the gradebook. For every teacher.",
       inputSchema: {
@@ -260,13 +264,15 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
       title: "Write a study programme",
       gate: "admin",
       description:
-        "An admin's: a teacher's call is refused. Writes a study programme as a whole: without `programmeId` it creates one and answers its id, with it it replaces that programme's name, code, source and subjects by what you send. " +
+        "An admin's: a teacher's call is refused. Writes a study programme as a whole: without `programmeId` it creates one and answers its id, with it it replaces that programme's name and code and the source and subjects of one of its tables of lessons by what you send. " +
+        "A programme with several tables (get_programme, `tables`; start_regulation makes one) is refused without `tableId`, and the refusal names them; the other tables stay as they are. " +
         "`subjects` are the curricula of its table of lessons in the regulation's order, each with the weekly lessons of the grades 1 to 5; create a subject's curriculum first (set_curriculum) and name it by its id. " +
         "A curriculum may stand in several programmes, in one at most once. All or nothing: a name or code that is empty, malformed or taken, a curriculum that does not exist or is named twice, lessons that are no five whole numbers from 0 to 20 " +
         "or a subject taught in no grade stores nothing, and the refusal names every refused part. Changing the code changes which classes belong to the programme. A subject you leave out leaves the programme; its curriculum stays. " +
         "Show the admin what you will write before you call it.",
       inputSchema: {
         programmeId: id("programme").optional().describe("The programme to replace; leave it out to create one."),
+        tableId: id("table of lessons").optional().describe("The table whose source and subjects you write, from get_programme's `tables`. Needed only where the programme holds several."),
         name: z.string().describe("The programme's name, unique, 1 to 80 characters, e.g. Informatik."),
         code: z.string().describe("The letters its classes' names end in, 2 to 16 lowercase letters and digits, unique, e.g. hif."),
         source: z.string().optional().describe("The regulation it is taken from, at most 300 characters, e.g. BGBl. II Nr. 262/2015 idF 383/2021, Anlage 1.10. Left out: stays as it is."),
@@ -280,11 +286,67 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
       title: "Delete a study programme",
       gate: "admin",
       description:
-        "An admin's: a teacher's call is refused. Deletes a study programme with its table of lessons. No curriculum goes with it: its subjects' curricula, their blocks and lines and what classes planned for themselves stay; " +
+        "An admin's: a teacher's call is refused. Deletes a study programme with all its tables of lessons. No curriculum goes with it: its subjects' curricula, their blocks and lines and what classes planned for themselves stay; " +
         "its classes have no board until a programme carries their code again. Name the programme to the admin and call it only after they agreed.",
       inputSchema: { programmeId: id("programme") },
       annotations: destroys,
       handler: async ({ programmeId }) => deleteProgramme(db, programmeId),
+    }),
+    tool({
+      name: "start_regulation",
+      title: "Start a new regulation from a starting year on",
+      gate: "admin",
+      description:
+        `An admin's: a teacher's call is refused. Starts a new regulation (German Verordnung) for the classes that start grade 1 in \`year\` or later, as one package: with \`programmeId\` a new table of lessons (Stundentafel) of that study programme, with \`curriculumIds\` a new regulation of each of those curricula, or both. ${regulationsText} ` +
+        "Everything starts as a copy of the newest there is: the table with its subjects, lessons and source, each regulation with its legal competences, which count as the same ones as those they are copied from. Then write what is new with set_programme (`tableId`) and set_legal_competences (`regulationId`). " +
+        "No line, block, competence, tick or choice of a class is made or changed: a new regulation has no line, so a class it holds for that chose none follows none there until a line is created in it (create_line with `copyOf` and `regulationId`) and made its default line (set_default_line). " +
+        "A curriculum is shared by every programme that holds it, and its new regulation holds for the classes of all of them. An amendment that holds for every class at once is no new regulation: change the texts with set_legal_competences. " +
+        "Without `confirm` nothing is stored and the answer says what would be: `table` and per curriculum `curricula` with `there` (it holds a regulation from that very year already and is left as it is), `copies`, `legalCompetences` (their number), `programmes` (the other programmes that hold it), " +
+        "`withoutLine` (classes that started then or later and will follow no line) and `keepLine` (classes that chose a line of an older regulation and keep it); `classes` names every class something changes for. Show that to the admin and call again with `confirm: true` only after they agreed: the answer then has `started: true` and in `created` the ids, `tableId` and `regulations` (`curriculumId`, `id`). " +
+        "All or nothing: refused for a year that is not after the newest starting year of the table or of a curriculum named, naming them, and with neither a programme nor a curriculum.",
+      inputSchema: {
+        year: z.number().int().describe("The starting year: the calendar year in which the school year begins that its first classes are in grade 1, e.g. 2028 for 2028/29."),
+        programmeId: id("programme").optional().describe("The programme whose table of lessons is copied. Left out: no table."),
+        curriculumIds: z.array(id("curriculum")).max(100).optional().describe("The curricula that get a new regulation (list_curricula)."),
+        confirm: z.boolean().optional().describe("true: store it. Left out: only tell what it would do."),
+      },
+      annotations: writes,
+      handler: async ({ year, programmeId, curriculumIds, confirm }, req) => {
+        const input = { year, programmeId: programmeId ?? null, table: programmeId !== undefined, curriculumIds: curriculumIds ?? [] };
+        return confirm === true ? { started: true, ...startRegulations(db, input, { username: identityOf(req), via: "mcp" }) } : { started: false, ...planStart(db, input) };
+      },
+    }),
+    tool({
+      name: "update_regulation",
+      title: "Correct a regulation's starting year",
+      gate: "admin",
+      description:
+        "An admin's: a teacher's call is refused. Changes the starting year of one regulation of a curriculum (`regulationId`) or of one table of lessons of a programme (`tableId`) - name ONE of them - to a year between those of its neighbours. The first one has none and is refused. Nothing else changes: each keeps what it holds, and a class keeps the line it chose. " +
+        "Without `confirm` nothing is stored; the answer names `from`, the year it has, `year`, the one it would get, and `classes`, those that would have another regulation or table. Show that to the admin and call again with `confirm: true` after they agreed (`changed: true`). To change what a regulation holds use set_legal_competences or set_programme.",
+      inputSchema: {
+        regulationId: id("regulation").optional().describe("A regulation of a curriculum, from get_curriculum's `regulations`. Not together with `tableId`."),
+        tableId: id("table of lessons").optional().describe("A table of lessons of a programme, from get_programme's `tables`. Not together with `regulationId`."),
+        year: z.number().int().describe("The new starting year, e.g. 2029."),
+        confirm: z.boolean().optional().describe("true: store it. Left out: only tell what it would change."),
+      },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ regulationId, tableId, year, confirm }, req) => setStartingYear(db, { regulationId: regulationId ?? null, tableId: tableId ?? null }, year, { confirm }, { username: identityOf(req), via: "mcp" }),
+    }),
+    tool({
+      name: "delete_regulation",
+      title: "Delete a regulation or a table of lessons",
+      gate: "admin",
+      description:
+        "An admin's: a teacher's call is refused. Deletes one regulation of a curriculum (`regulationId`) with its legal competences, or one table of lessons of a programme (`tableId`) with its subjects' lessons - name ONE of them. This cannot be undone. The classes it held for have the one before it again. " +
+        "The first one is refused, and so is a regulation a line belongs to, a class's own copy included: the refusal names the lines and the classes. No curriculum, block or line goes with it. " +
+        "Without `confirm` nothing is deleted; the answer names `count`, the number of legal competences or subjects that would go, and `classes`, those that would have another regulation or table. Show that to the admin and call again with `confirm: true` only after they agreed (`deleted: true`).",
+      inputSchema: {
+        regulationId: id("regulation").optional().describe("A regulation of a curriculum, from get_curriculum's `regulations`. Not together with `tableId`."),
+        tableId: id("table of lessons").optional().describe("A table of lessons of a programme, from get_programme's `tables`. Not together with `regulationId`."),
+        confirm: z.boolean().optional().describe("true: delete it. Left out: only tell what would go."),
+      },
+      annotations: destroys,
+      handler: async ({ regulationId, tableId, confirm }) => deleteRegulation(db, { regulationId: regulationId ?? null, tableId: tableId ?? null }, { confirm }),
     }),
     tool({
       name: "get_class_curriculum",
@@ -292,12 +354,14 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
       description:
         `Returns the board of a study programme: for the school's standard (\`programmeId\`), with \`lineId\` for one line (German Vorlage) of one of its subjects, or with \`classId\` for one class over all its school years. ${layersText} ` +
         "The board of a line shows the line's subject as the line has it and every other subject as the school has it. On the board of a class each subject is read in the line the class follows there, or in the class's own copy. " +
-        "`subjects` are the programme's in order, each with `curriculumId`, `name`, `fullName`, `lessons` (weekly lessons of the grades 1 to 5, 0: not taught), `lines` (the subject's lines: `id`, `name`, `owners`, `default`), `defaultLineId` and its `blocks`: `id`, `title`, `school` (`grade`, `semester`, `label` such as `4 SS`), " +
+        "The table of lessons and the legal competences are those of one starting year: a class's own, and for the school's standard and a line that of the classes that start in the current school year, or of `startYear`. Where something differs between starting years `ranges` lists them (`from`, `until`) and `range` is the one shown; else they are empty and null. " +
+        "`subjects` are the programme's in order, each with `curriculumId`, `name`, `fullName`, `regulation` (`id`, `from`, `until`: the regulation of the curriculum shown, that of the line where the subject is read in one), `lessons` (weekly lessons of the grades 1 to 5, 0: not taught), `lines` (the lines of the regulation that holds for the classes shown: `id`, `name`, `owners`, `default`), `defaultLineId` and its `blocks`: `id`, `title`, `school` (`grade`, `semester`, `label` such as `4 SS`), " +
         "for a class `class` and for a line `line` - the `grade`, `semester` and `label` it is taught in there when that departs from the school, with `by` and `at`, else null -, `outside` when the block stands in a grade without lessons, `items`, and `competences`, the ids the block covers in the layer shown. " +
         "`blocks` are those the layer shown teaches; each says `offered` (true: a block outside the school's standard that the layer takes; its `school` is the place it is meant for, and `line` or `class` where it is taken) and `used: true`. " +
         "`left` are the blocks of the school's standard the layer leaves out, and `offers` the offered blocks it does not take - on the school's standard every offered block -, both told as blocks with `used: false`. " +
         "`unusedNeeds` lists the blocks the layer uses that need a block it does not use, with `reason` (`left`: left out, `notTaken`: offered and not taken). " +
-        "For a class each subject also says `follows`: `line` (`id`, `name`, `owners`; null when the curriculum has no default line and the class chose none), `chosen` (false: it follows the default line because it chose none), `own` - true when the class is planned for itself: `line` is then its own copy (`name` null), with `since`, when it was cut loose, and `copiedFrom`, the line its copy was made from (`id`, `name`; `gone` once that line is deleted) -, " +
+        "For a class each subject also says `follows`: `line` (`id`, `name`, `owners`; null when the class's regulation has no default line and the class chose none), `chosen` (false: it follows the default line because it chose none), `own` - true when the class is planned for itself: `line` is then its own copy (`name` null), with `since`, when it was cut loose, and `copiedFrom`, the line its copy was made from (`id`, `name`; `gone` once that line is deleted) -, " +
+        "`otherRegulation` (`line` and `class`, each `id`, `from`, `until`) when its line belongs to another regulation than the class does: it chose the line before the class's regulation was started, keeps it, and can choose one of `lines`; " +
         "and `proposed`, the lines of the teachers the timetable names in the subject there. " +
         "`follows.history` lists the class's stretches in the subject, oldest first: a class's line holds from a day (set_class_line with `from`). Each with `from` and `until` (`YYYY-MM-DD`; null for from the start and for the open one), `lineId`, `name` or `own: true` for the class's own planning, `copiedFrom`, and `ended` with `copiedAt` for a stretch that ended: it stays as the line stood that day, and nothing changes it. " +
         "A class with more than one stretch shows each semester by the line that held on its last day, and the semester that runs today and the later ones by today's line: `earlierSemesters` names those semesters with `line` and `until`; a block such a line had there is among `blocks` (or `left`) with `ofLine` (`name`, `until`) and cannot be changed; " +
@@ -318,16 +382,17 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
         lineId: id("line").optional().describe("A line (list_lines): the board of its subject's programme as the line has it, instead of the school's standard."),
         classId: id("class").optional().describe("A class you see: its board instead of the school's standard."),
         curriculumId: id("curriculum").optional().describe("A subject of the programme: also return its legal competences and competences."),
+        startYear: z.number().int().optional().describe("For the school's standard and a line: the calendar year the classes start grade 1 in whose table of lessons and regulations are shown. Left out: the classes that start in the current school year. Not with `classId`."),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD").optional().describe("For a class: the key date held and assessed are told by. Left out: today."),
       },
       annotations: reads,
-      handler: async ({ programmeId, lineId, classId, curriculumId, date }, req) => {
+      handler: async ({ programmeId, lineId, classId, curriculumId, date, startYear }, req) => {
         if (programmeId === undefined && classId === undefined && lineId === undefined) throw new NotFoundError("exam.errors.programmes.none");
         const klass = classId === undefined ? null : await classOf(req, classId);
-        // A line without a programme named: the first programme that holds its curriculum.
-        const ofLine = klass || lineId === undefined || programmeId !== undefined ? null : (db.prepare("SELECT s.programme_id AS id FROM programme_subject s JOIN programme p ON p.id = s.programme_id WHERE s.curriculum_id = ? ORDER BY p.name COLLATE NOCASE LIMIT 1").get(lineRow(db, lineId).curriculum_id)?.id ?? null);
+        // A line without a programme named: the first programme whose board can show it.
+        const ofLine = klass || lineId === undefined || programmeId !== undefined ? null : (listProgrammes(db).find((programme) => boardRanges(db, programme.id, lineRow(db, lineId)).length > 0)?.id ?? null);
         if (!klass && lineId !== undefined && programmeId === undefined && ofLine === null) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
-        const board = boardOf(db, { programmeId: programmeId ?? ofLine, classId: klass?.id ?? null, lineId: klass ? null : (lineId ?? null), date: date ?? null }, await whoOf(req), { people: address.people() });
+        const board = boardOf(db, { programmeId: programmeId ?? ofLine, classId: klass?.id ?? null, lineId: klass ? null : (lineId ?? null), date: date ?? null, from: startYear ?? null }, await whoOf(req), { people: address.people() });
         if (curriculumId !== undefined && !board.subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
         const { subjects, states, outside: _outside, shown, line: _line, programmes: _programmes, lines: _lines, ...rest } = board;
         return {
@@ -475,7 +540,7 @@ export function programmeTools(db, { tool, seen, directory, periods }) {
       annotations: reads,
       handler: async ({ classId, curriculumId, lineId, from }, req) => {
         const klass = await classOf(req, classId);
-        if (!getProgramme(db, klass.programme.id).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+        if (!getProgramme(db, klass.programme.id, null, { entry: klass.cohort.entry }).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
         if (lineId === undefined) return compareLine(db, klass.cohort, curriculumId);
         const line = lineRow(db, lineId);
         if (line.name === null || line.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");

@@ -44,6 +44,7 @@ import { enableGridDrag } from "./grid-drag.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 import { coverageHref, floorCountLine } from "./floor.js";
+import { rangeName, rangeShort, regulationsHref } from "./regulations.js";
 
 const GRADES = [1, 2, 3, 4, 5];
 const COLUMNS = GRADES.flatMap((grade) => [1, 2].map((semester) => ({ grade, semester })));
@@ -81,12 +82,13 @@ class ClassCurriculumView extends ExamElement {
 
   /** The path the board is read from. */
   get boardPath() {
-    return this.classId ? `${this.base}${this.dateQuery}` : `${this.base}/board`;
+    return `${this.classId ? this.base : `${this.base}/board`}${this.dateQuery}`;
   }
 
-  /** The query a request carries: the key date, while it is not today. */
+  /** The query a request carries: a class's key date, while it is not today; for the school's standard and a line the starting year chosen (`regulations`). */
   get dateQuery() {
-    return this.classId && this.date ? `?date=${this.date}` : "";
+    if (this.classId) return this.date ? `?date=${this.date}` : "";
+    return this.from ? `?from=${this.from}` : "";
   }
 
   async load() {
@@ -98,6 +100,7 @@ class ClassCurriculumView extends ExamElement {
       const id = (name) => (/^[1-9]\d*$/.test(query.get(name) ?? "") ? Number(query.get(name)) : null);
       this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null, back: null, offering: null, tray: null, out: null, change: null, takeBack: null };
       this.date = /^\d{4}-\d{2}-\d{2}$/.test(query.get("date") ?? "") ? query.get("date") : null;
+      this.from = /^\d{4}$/.test(query.get("from") ?? "") ? query.get("from") : null;
     }
     try {
       return await examApi(this.boardPath);
@@ -194,6 +197,7 @@ class ClassCurriculumView extends ExamElement {
   lineHref(lineId) {
     const query = new URLSearchParams(barQuery().slice(1));
     query.set("line", String(lineId));
+    if (this.from) query.set("from", this.from);
     return `/exam/programmes/${this.data.programme.id}?${query}`;
   }
 
@@ -273,6 +277,7 @@ class ClassCurriculumView extends ExamElement {
     set("legal", this.state.subject !== null ? this.state.legal : null);
     set("line", this.lineId);
     set("date", this.classId ? this.date : null);
+    set("from", this.classId ? null : this.from);
     set("fill", this.state.fill === "assessed" && this.classId ? "assessed" : null);
     const text = query.toString();
     history.replaceState(history.state, "", `${location.pathname}${text ? `?${text}` : ""}`);
@@ -614,7 +619,9 @@ class ClassCurriculumView extends ExamElement {
       ? t("exam.board.headingSchool", { programme: data.programme.name })
       : this.line
         ? t("exam.board.headingLine", { subject: data.shown.subject, name: data.shown.name, owners: this.ownersOf(data.shown) })
-        : t("exam.board.headingClass", { name: this.className });
+        : this.startTold()
+          ? t("exam.regulations.headingClass", { name: this.className, year: data.shown.cohort.entry })
+          : t("exam.board.headingClass", { name: this.className });
     const title = this.closest("#markdown-content, main, body")?.querySelector("h1");
     if (title) title.textContent = heading;
     const grid = this.grid();
@@ -634,6 +641,28 @@ class ClassCurriculumView extends ExamElement {
     this.choose({});
   }
 
+  /** Whether the year the class started in says something: one of its subjects holds more than one regulation (`regulations`). */
+  startTold() {
+    return this.klass && this.data.subjects.some(({ regulation }) => regulation && (regulation.from !== null || regulation.until !== null));
+  }
+
+  /** The choice of the starting years a board without a class is shown for; null where nothing changes between them. */
+  rangePick() {
+    const { ranges = [], range } = this.data;
+    if (ranges.length < 2) return null;
+    const valueOf = (each) => String(each.from ?? each.until);
+    return h(
+      "label",
+      { class: "sl-exam-board-tool" },
+      h("span", { class: "sl-exam-board-tool-name" }, t("exam.regulations.startedLabel")),
+      h(
+        "select",
+        { class: "sl-exam-board-select", "data-focus": "from", onChange: (event) => ((this.from = event.target.value), this.refresh()) },
+        ranges.map((each) => h("option", { value: valueOf(each), selected: each.from === range.from && each.until === range.until }, rangeShort(each)))
+      )
+    );
+  }
+
   tools() {
     const { data } = this;
     const programmes = h(
@@ -644,7 +673,7 @@ class ClassCurriculumView extends ExamElement {
     const shownClass = this.klass && !data.classes.some((klass) => klass.id === data.shown.classId) ? [{ id: data.shown.classId, name: data.shown.name }] : [];
     const classes = [...shownClass, ...data.classes];
     const go = (value) => {
-      if (value === "school") location.href = `/exam/programmes/${data.programme.id}${barQuery()}`;
+      if (value === "school") location.href = this.from ? `/exam/programmes/${data.programme.id}?${new URLSearchParams([...new URLSearchParams(barQuery().slice(1)), ["from", this.from]])}` : `/exam/programmes/${data.programme.id}${barQuery()}`;
       else if (value.startsWith("line-")) location.href = this.lineHref(value.slice(5));
       else location.href = `/exam/classes/${value.slice(6)}/curriculum`;
     };
@@ -697,6 +726,7 @@ class ClassCurriculumView extends ExamElement {
       { class: "sl-exam-toolbar sl-exam-board-tools" },
       h("label", { class: "sl-exam-board-tool" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.programme")), programmes),
       h("label", { class: "sl-exam-board-tool" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.curriculumOf")), layers),
+      this.rangePick(),
       h(
         "div",
         { class: "sl-exam-board-tool", role: "group", "aria-label": t("exam.board.keyDate") },
@@ -708,6 +738,7 @@ class ClassCurriculumView extends ExamElement {
       h("div", { class: "sl-exam-board-tool", role: "group", "aria-label": t("exam.board.fillShows") }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.fillShows")), h("div", { class: "sl-exam-switch sl-exam-board-fill" }, fill("held", t("exam.board.held")), fill("assessed", t("exam.board.assessed")))),
       // The way to what is below the floor over the programme's subjects (`legal-competence-floor`).
       h("a", { class: "sl-exam-board-to-coverage", href: coverageHref(data.programme.id) }, t("exam.floor.toCoverage")),
+      h("a", { class: "sl-exam-board-to-coverage", "data-to-regulations": "", href: regulationsHref(data.programme.id) }, t("exam.pages.regulations")),
       this.klass ? null : h("p", { class: "sl-exam-quiet sl-exam-board-no-calendar" }, this.line ? t("exam.board.noCalendarLine") : t("exam.board.noCalendar"))
     );
   }
@@ -1729,6 +1760,18 @@ class ClassCurriculumView extends ExamElement {
     ];
   }
 
+  /** Whether `subject` holds more than one regulation. */
+  severalRegulations({ regulation }) {
+    return Boolean(regulation) && (regulation.from !== null || regulation.until !== null);
+  }
+
+  /** That the line a class follows belongs to another regulation than the class does: it keeps the line, and is offered its own regulation's. */
+  otherRegulation(subject) {
+    const other = subject.follows?.otherRegulation;
+    if (!other) return null;
+    return h("p", { class: "sl-exam-regulation-other", "data-other-regulation": "" }, icon("triangle-alert"), " ", t("exam.regulations.otherRegulation", { name: this.className, line: rangeName(other.line), own: rangeName(other.class) }), " ", subject.mine && subject.lines.length === 0 ? t("exam.regulations.otherNoLines") : null);
+  }
+
   followSheet(subject) {
     const { follows, proposed, lines } = subject;
     const history = follows.history ?? [];
@@ -1739,11 +1782,13 @@ class ClassCurriculumView extends ExamElement {
         ? t("exam.board.ownSince", { date: format.date(follows.line.cutAt), line: follows.line.copiedFrom.name })
         : t("exam.board.ownSinceNoLine", { date: format.date(follows.line.cutAt) })
       : follows.line === null
-        ? t("exam.board.followsNone")
+        ? this.severalRegulations(subject) && subject.defaultLineId === null
+          ? t("exam.regulations.followsNone", { range: rangeName(subject.regulation) })
+          : t("exam.board.followsNone")
         : follows.chosen
           ? t("exam.board.followsLine", { line: follows.line.name, owners: this.ownersOf(follows.line) })
           : t("exam.board.followsDefault", { line: follows.line.name, owners: this.ownersOf(follows.line) });
-    const parts = [h("h3", {}, t("exam.board.line")), h("p", { "data-follows": follows.own ? "own" : String(follows.line?.id ?? "") }, told, follows.own && follows.line.copiedFrom?.gone ? ` ${t("exam.board.lineGone")}` : null), this.historyList(subject)];
+    const parts = [h("h3", {}, t("exam.board.line")), h("p", { "data-follows": follows.own ? "own" : String(follows.line?.id ?? "") }, told, follows.own && follows.line.copiedFrom?.gone ? ` ${t("exam.board.lineGone")}` : null), this.otherRegulation(subject), this.historyList(subject)];
     // The comparison of the last change stays on the sheet, for everybody who reads the board.
     const lastChange = () => (changed ? [h("h3", {}, t("exam.takeover.lastChange")), this.comparisonBox(subject)] : null);
     if (!subject.mine) return [...parts, lastChange()];
@@ -1807,6 +1852,8 @@ class ClassCurriculumView extends ExamElement {
         "select",
         { class: "sl-exam-board-select", "data-focus": "follow-line", "aria-label": follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine"), onChange: () => keep({ lineId: pick.value ? Number(pick.value) : null }, '[data-focus="follow-line"]') },
         follows.own || follows.line === null ? h("option", { value: "", selected: choice.lineId === null }, t("exam.board.chooseLineNone")) : null,
+        // A line of another regulation than the class's stays its line, and is offered to no other class of its years.
+        current !== null && !lines.some((line) => line.id === current) ? option({ ...follows.line, owners: follows.line.owners ?? [] }) : null,
         proposed.length > 0 ? h("optgroup", { label: t("exam.board.proposedLines") }, proposed.map(option)) : null,
         rest.length > 0 ? (proposed.length > 0 ? h("optgroup", { label: t("exam.board.otherLines") }, rest.map(option)) : rest.map(option)) : null
       );

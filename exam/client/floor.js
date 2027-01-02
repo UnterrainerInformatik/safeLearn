@@ -17,6 +17,9 @@
  * competences are not taught any more, drawn by `coverage-forecast.js`. It
  * counts apart: the floor is about the plan, the forecast about the classes.
  *
+ * A subject with more than one regulation (`regulations`) tells each apart,
+ * the newest first, with its own count, its lines and its classes.
+ *
  * The page reads and changes nothing. A line leads to the curriculum's first
  * page with that line chosen, a class to its board with the subject chosen,
  * and a legal competence to where it is opened there.
@@ -26,6 +29,7 @@ import { barQuery } from "./bar.js";
 import { outlookOf } from "./coverage-forecast.js";
 import { defineExamElement, examApi, ExamElement, h, t } from "./frame.js";
 import { icon } from "./icons.js";
+import { rangeName, regulationsHref } from "./regulations.js";
 
 /** An address with `query` and what the bar has chosen. */
 function withBar(path, query = {}) {
@@ -86,7 +90,8 @@ class CoverageView extends ExamElement {
       "div",
       { class: "sl-exam-toolbar sl-exam-board-tools sl-exam-floor-tools" },
       h("label", { class: "sl-exam-board-tool" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.programme")), programmes),
-      h("a", { class: "sl-exam-floor-to-board", href: withBar(`/exam/programmes/${data.programme.id}`) }, t("exam.floor.toBoard", { name: data.programme.name }))
+      h("a", { class: "sl-exam-floor-to-board", href: withBar(`/exam/programmes/${data.programme.id}`) }, t("exam.floor.toBoard", { name: data.programme.name })),
+      h("a", { class: "sl-exam-floor-to-board", "data-to-regulations": "", href: regulationsHref(data.programme.id) }, t("exam.pages.regulations"))
     );
     const body = h(
       "div",
@@ -171,28 +176,45 @@ class CoverageView extends ExamElement {
   }
 
   subject(subject) {
-    const followed = subject.lines.filter((line) => line.followed);
-    const unfollowed = subject.lines.filter((line) => !line.followed);
+    const regulations = subject.regulations ?? [];
+    const several = regulations.length > 1;
     const headingId = `sl-exam-floor-subject-${subject.curriculumId}`;
     const head = h(
       "h2",
       { class: "sl-exam-floor-subject-head", id: headingId },
       h("span", { class: "sl-exam-board-tile", "data-family": subject.family ?? "none" }, subject.name),
       subject.fullName ? h("span", { class: "sl-exam-floor-subject-name" }, subject.fullName) : null,
-      h("span", { class: "sl-exam-floor-subject-count" }, t("exam.legalCompetences.count", { count: subject.legalCompetences }))
+      several ? null : h("span", { class: "sl-exam-floor-subject-count" }, t("exam.legalCompetences.count", { count: subject.legalCompetences }))
     );
-    let content;
-    if (subject.legalCompetences === 0) content = h("p", { class: "sl-exam-quiet", "data-state": "no-legal" }, t("exam.floor.noLegal"));
-    else if (!subject.hasLine) content = h("p", { class: "sl-exam-quiet", "data-state": "no-line" }, t("exam.floor.noLine"));
-    else {
-      content = [
-        h("h3", {}, t("exam.floor.followedHeading")),
-        followed.length === 0 ? h("p", { class: "sl-exam-quiet", "data-state": "no-followed" }, t("exam.floor.noFollowed")) : h("ul", { class: "sl-exam-floor-entries", "data-group": "followed" }, followed.map((line) => this.line(subject, line))),
-        subject.classes.length > 0 ? [h("h3", {}, t("exam.floor.ownHeading")), h("ul", { class: "sl-exam-floor-entries", "data-group": "own" }, subject.classes.map((klass) => this.klass(subject, klass)))] : null,
-        unfollowed.length > 0 ? this.unfollowed(subject, unfollowed) : null,
-      ];
-    }
+    const content = several ? regulations.map((regulation) => this.regulation(subject, regulation)) : this.layers(subject, { legalCompetences: subject.legalCompetences, lines: subject.lines, classes: subject.classes, noLine: t("exam.floor.noLine") });
     return h("section", { class: "sl-exam-floor-subject", "data-subject": String(subject.curriculumId), "aria-labelledby": headingId }, head, content);
+  }
+
+  /** One regulation of a subject with several: named by its starting years, with what it holds. */
+  regulation(subject, regulation) {
+    const of = (list) => list.filter((each) => each.regulationId === regulation.id);
+    return h(
+      "div",
+      { class: "sl-exam-floor-regulation", "data-regulation": String(regulation.id) },
+      h("h3", { class: "sl-exam-floor-regulation-head" }, rangeName(regulation), " ", h("span", { class: "sl-exam-floor-subject-count" }, t("exam.legalCompetences.count", { count: regulation.legalCompetences }))),
+      this.layers(subject, { legalCompetences: regulation.legalCompetences, lines: of(subject.lines), classes: of(subject.classes), noLine: t("exam.floor.noLineRegulation"), heading: "h4" })
+    );
+  }
+
+  /** The lines and the classes planned for themselves, of a subject or of one of its regulations; in words that there is no line or nothing to check. */
+  layers(subject, { legalCompetences, lines, classes, noLine, heading = "h3" }) {
+    const followed = lines.filter((line) => line.followed);
+    const unfollowed = lines.filter((line) => !line.followed);
+    if (legalCompetences === 0) return h("p", { class: "sl-exam-quiet", "data-state": "no-legal" }, t("exam.floor.noLegal"));
+    const own = classes.length > 0 ? [h(heading, { class: "sl-exam-floor-group" }, t("exam.floor.ownHeading")), h("ul", { class: "sl-exam-floor-entries", "data-group": "own" }, classes.map((klass) => this.klass(subject, klass)))] : null;
+    // A regulation whose lines are gone may still hold a class's copy; a subject without any line tells no finding.
+    if (lines.length === 0) return [h("p", { class: "sl-exam-quiet", "data-state": "no-line" }, noLine), heading === "h4" ? own : null];
+    return [
+      h(heading, { class: "sl-exam-floor-group" }, t("exam.floor.followedHeading")),
+      followed.length === 0 ? h("p", { class: "sl-exam-quiet", "data-state": "no-followed" }, t("exam.floor.noFollowed")) : h("ul", { class: "sl-exam-floor-entries", "data-group": "followed" }, followed.map((line) => this.line(subject, line))),
+      own,
+      unfollowed.length > 0 ? this.unfollowed(subject, unfollowed) : null,
+    ];
   }
 
   /** The lines no class follows, folded: the summary says how many there are and how many of them are below the floor. */

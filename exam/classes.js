@@ -480,7 +480,7 @@ export function programmeCodeOfClass(name) {
 }
 
 /**
- * The study programme of a class, `{ id, name, code, source }`, or null: the
+ * The study programme of a class, `{ id, name, code }`, or null: the
  * programme whose code the class's name ends in. Read from the name wherever
  * it is needed and stored nowhere, so a programme created later takes its
  * classes at the next reading.
@@ -488,7 +488,7 @@ export function programmeCodeOfClass(name) {
 export function programmeOfClass(db, name) {
   const code = programmeCodeOfClass(name);
   if (code === null || !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'programme'").get()) return null;
-  const row = db.prepare("SELECT id, name, code, source FROM programme WHERE code = ?").get(code);
+  const row = db.prepare("SELECT id, name, code FROM programme WHERE code = ?").get(code);
   return row ? { ...row } : null;
 }
 

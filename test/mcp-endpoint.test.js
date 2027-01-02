@@ -453,6 +453,9 @@ describe("the endpoint", () => {
       // A change of line with a day (line-takeover): the comparison only reads, the corrections change data, and taking a change back cannot be undone.
       assert.ok(reading.includes("compare_class_line"));
       // The floor (legal-competence-floor): the tool only reads, and the instructions say what it checks and what it does not.
+      for (const name of ["start_regulation", "update_regulation", "delete_regulation"]) assert.ok(changing.includes(name) && !reading.includes(name), `${name} changes data`);
+      assert.match(instructions, /These cannot be undone:[^\n]*delete_regulation/);
+      assert.match(instructions, /Regulations: a curriculum can hold several regulations[^\n]*The year a class started in decides[^\n]*without `confirm` first[^\n]*a write names the one it means \(`regulationId`, `tableId`\)/);
       assert.ok(reading.includes("check_competence_floor") && !changing.includes("check_competence_floor"));
       assert.match(instructions, /The floor: in every line, each legal competence needs at least one competence[^\n]*check_competence_floor[^\n]*refuses nothing[^\n]*says nothing of what a class has held or assessed/);
       // The coverage forecast (coverage-forecast): the tool only reads, and the instructions say that a missing lesson plan is no warning.

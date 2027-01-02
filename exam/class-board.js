@@ -18,6 +18,11 @@
  * board of a class each subject is read in the line the class follows there,
  * or in the class's own copy (`effectiveLine`).
  *
+ * The table of lessons and the legal competences are those of one starting
+ * year (`regulations`): a class's own, and for the school's standard and a
+ * line that of the range chosen (`boardRanges`). Where a subject is read in a
+ * line, its legal competences are those of the line's regulation.
+ *
  * `layerRights` says what a session may change (design 6, 7): an admin the
  * school's standard, every line and every class's planning; a teacher the
  * lines they own, and the planning of a class they see for the subjects the
@@ -27,12 +32,13 @@
 import { classesOfCohort, cohortOf, ConflictError, currentYear, dateParam, getCourse, getYear, gradeOfClass, inTransaction, listYears, NotFoundError, programmeOfClass, seesClass, viennaToday } from "./classes.js";
 import { boardGrades, columnOf, dayBefore, itemUseOf, needsOf, needStates, pageTitle, placesOf, teachesIn } from "./class-curriculum.js";
 import { moveBlock } from "./curriculum.js";
-import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, missingOf } from "./competences.js";
+import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, legalCompetencesOfLine, missingOf } from "./competences.js";
 import { floorCountsOfLine } from "./floor.js";
 import { assessedUntil } from "./gradebook.js";
-import { classLineOf, defaultLineId, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines, stretchesOf } from "./lines.js";
+import { classLineOf, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines, stretchesOf } from "./lines.js";
 import { hasDoneEarlier, hasNotDone } from "./planned-setup.js";
 import { getProgramme, listProgrammes } from "./programmes.js";
+import { overlaps, rangeAt, rangesOf, regulationFor, regulationsOf, startingNow, subjectsOfTable, tableFor, yearsOfLine, yearWithin } from "./regulations.js";
 import { subjectFamilies } from "./subject-colours.js";
 
 /** A school year's short name by the year it starts in: `25/26`. */
@@ -184,8 +190,11 @@ const namedLine = (line, people) => (line ? { ...line, owners: namedOwners(line.
  * legal competences and the competences of the layer shown - `lineId`, a
  * line's or a class's copy's, null for the school's standard, which holds
  * none -, each competence with the blocks that cover it and the semester it
- * stands in in the row of competences. `lines` are the curriculum's lines and
- * `defaultLineId` the one a class follows that chose none. With `key`
+ * stands in in the row of competences. `regulation`, `{ id, from, until }`,
+ * is the one told: that of the line `lineId`, without one the one that holds
+ * for classes that started in `entry`. `lines` are the lines of that latter
+ * regulation, which alone a class of that year can choose, and
+ * `defaultLineId` the one it follows when it chose none. With `key`
  * (`{ years, date, cohort }`, a class's board) each block says what is held
  * and assessed by the date.
  *
@@ -201,11 +210,14 @@ const namedLine = (line, people) => (line ? { ...line, owners: namedOwners(line.
  * the floor in the layer (`floorCountsOfLine`), null for the school's
  * standard.
  */
-function subjectOf(db, subject, lineId, key, familyOf, people) {
+function subjectOf(db, subject, lineId, key, entry, familyOf, people) {
   const id = subject.curriculumId;
+  const holds = regulationFor(db, id, entry);
+  const line = lineId === null || lineId === undefined ? null : lineRow(db, lineId);
+  const { id: regulationId, from, until } = line ? regulationsOf(db, id).find((each) => each.id === (line.regulation_id ?? null)) : holds;
   const places = placesOf(db, id, lineId);
   const competences = hasCompetences(db) ? competencesOf(db, id, lineId) : [];
-  const legalCompetences = hasCompetences(db) ? legalCompetencesOf(db, id) : [];
+  const legalCompetences = !hasCompetences(db) ? [] : line ? legalCompetencesOfLine(db, line.id) : legalCompetencesOf(db, regulationId);
   const carriers = competences.length > 0 ? carriersOf(db, id, lineId) : new Map();
   const covers = competences.length > 0 ? coversOf(db, lineId) : new Map();
   const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item WHERE block_id = ? AND kind <> 'divider'");
@@ -264,8 +276,9 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
     family: familyOf(subject.name),
     lessons: subject.lessons,
     lineId: lineId ?? null,
-    lines: linesOf(db, id).map((line) => namedLine(line, people)),
-    defaultLineId: defaultLineId(db, id),
+    regulation: { id: regulationId, from, until },
+    lines: linesOf(db, id, holds.id).map((each) => namedLine(each, people)),
+    defaultLineId: holds.defaultLineId,
     blocks,
     left: told.filter((block) => !block.used && !block.offered),
     offers: told.filter((block) => !block.used && block.offered),
@@ -371,7 +384,7 @@ function stitched(db, subject, base, history, key, today, familyOf, people) {
   const isPast = (place) => drawnBy(place) !== current;
   const read = new Map();
   const subjectIn = (stretch) => {
-    if (!read.has(stretch.lineId)) read.set(stretch.lineId, subjectOf(db, subject, stretch.lineId, key, familyOf, people));
+    if (!read.has(stretch.lineId)) read.set(stretch.lineId, subjectOf(db, subject, stretch.lineId, key, key.cohort.entry, familyOf, people));
     return read.get(stretch.lineId);
   };
   const past = [];
@@ -451,14 +464,32 @@ export function boardClass(db, classId) {
 }
 
 /**
+ * The ranges of starting years a board of programme `programmeId` can be
+ * shown for (`rangesOf`), for a line (its row) those of them in which its
+ * regulation holds and the table holds its subject.
+ */
+export function boardRanges(db, programmeId, line = null) {
+  const ranges = rangesOf(db, programmeId);
+  if (!line) return ranges;
+  const years = yearsOfLine(db, line);
+  return ranges.filter((range) => overlaps(range, years) && subjectsOfTable(db, tableFor(db, programmeId, yearWithin(db, range)).id).some((subject) => subject.curriculumId === line.curriculum_id));
+}
+
+/**
  * The board of programme `programmeId`: for the school's standard, with
  * `lineId` for that line (whose curriculum has to be a subject of the
  * programme), or with `classId` for that class (which has to belong to the
- * programme):
+ * programme). The school's standard and a line are shown for one range of
+ * starting years (`boardRanges`): the one the year `from` lies in, without it
+ * the one of the classes that start in the current school year, and for a
+ * line the nearest to it in which the line holds.
  *
  * - `programme`, `programmes` (all, for the switch), `classes`, those of the
  *   programme in the current school year that `who.scope` sees, and `lines`,
  *   the lines of the programme's subjects, each with its `subject`;
+ * - `ranges` and `range`, `{ from, until }` each, the ranges that can be
+ *   chosen and the one shown; empty and null on a class's board and where
+ *   there is one only;
  * - `shown`: `{ kind: "school" }`, `{ kind: "line", lineId, name,
  *   curriculumId, subject, owners, default, copiedFrom }`, or `{ kind:
  *   "class", classId, name, grade, cohort, years, today }` with the class's
@@ -482,16 +513,22 @@ export function boardClass(db, classId) {
  * `who` is `{ admin, username, scope }`. `date` is the key date of a class's
  * board, today without one. `people` is the directory, for the owners' names.
  */
-export function boardOf(db, { programmeId, classId = null, lineId = null, date = null }, who, { clock, people = null } = {}) {
+export function boardOf(db, { programmeId, classId = null, lineId = null, date = null, from = null }, who, { clock, people = null } = {}) {
   const klass = classId === null || classId === undefined ? null : boardClass(db, classId);
   // A class the session does not see is answered like one that is not there.
   if (klass && !seesClass(who.scope, klass.id)) throw new NotFoundError("exam.errors.classes.noClass", { id: classId });
-  const programme = getProgramme(db, klass ? klass.programme.id : programmeId, who.scope);
+  const whole = getProgramme(db, klass ? klass.programme.id : programmeId, who.scope);
   if (klass && programmeId !== null && programmeId !== undefined && programmeId !== klass.programme.id) throw new NotFoundError("exam.errors.programmes.none");
-  const curriculumIds = programme.subjects.map((subject) => subject.curriculumId);
   const line = klass || lineId === null || lineId === undefined ? null : lineRow(db, lineId);
   // A line of a subject the programme does not hold, and a class's copy, which is read through its class, are none here.
-  if (line && (line.name === null || !curriculumIds.includes(line.curriculum_id))) throw new NotFoundError("exam.errors.lines.none");
+  if (line && (line.name === null || !whole.subjects.some((subject) => subject.curriculumId === line.curriculum_id))) throw new NotFoundError("exam.errors.lines.none");
+  const ranges = klass ? [] : boardRanges(db, whole.id, line);
+  const range = klass ? null : rangeAt(ranges, from ?? startingNow(db));
+  // A line whose regulation holds for no class the subject is taught in is not on this programme's board.
+  if (!klass && !range) throw new NotFoundError("exam.errors.lines.none");
+  const entry = klass ? klass.cohort.entry : yearWithin(db, range);
+  const programme = getProgramme(db, whole.id, who.scope, { entry });
+  const curriculumIds = programme.subjects.map((subject) => subject.curriculumId);
   const today = viennaToday(clock ? clock() : undefined);
   const years = klass ? yearsOfCohort(db, klass.cohort) : null;
   const keyDate = klass ? (date ?? today) : null;
@@ -501,7 +538,7 @@ export function boardOf(db, { programmeId, classId = null, lineId = null, date =
   const subjects = programme.subjects.map((subject) => {
     const follows = klass ? classLineOf(db, klass.cohort, subject.curriculumId, today) : null;
     const layer = klass ? (follows.line?.id ?? null) : line && line.curriculum_id === subject.curriculumId ? line.id : null;
-    const base = subjectOf(db, subject, layer, key, familyOf, people);
+    const base = subjectOf(db, subject, layer, key, entry, familyOf, people);
     return {
       ...(klass ? stitched(db, subject, base, follows.history, key, today, familyOf, people) : base),
       mine: may.subjects.includes(subject.curriculumId),
@@ -520,6 +557,7 @@ export function boardOf(db, { programmeId, classId = null, lineId = null, date =
     programme: { id: programme.id, name: programme.name, code: programme.code, source: programme.source },
     programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })),
     classes: programme.classes.map(({ id, name, grade }) => ({ id, name, grade })),
+    ...(ranges.length > 1 ? { ranges, range } : { ranges: [], range: null }),
     lines: subjects.flatMap((subject) => subject.lines.map((each) => ({ ...each, subject: subject.name }))),
     shown: klass
       ? { kind: "class", classId: klass.id, name: klass.name, grade: klass.grade, cohort: klass.cohort, years, today: placeOfDate(years, today), currentYear: current && klass.year.id === current.id }

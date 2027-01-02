@@ -11,10 +11,11 @@
 - A KK can be given another GK, or none; every tick and every assessment stays. Removing a GK leaves its KKs without a GK; they stand in a group "without legal competence".
 - The first page shows GKs and their KKs in one row under the grade and semester the regulation names.
 - **When the work is done is told for the floor** (`legal-competence-floor`, 2027-01-02): the page Coverage of the programme ("Abdeckung", `/exam/programmes/<id>/coverage`) lists per subject, for every line and every class planned for itself, the GKs without a KK and the GKs none of whose KKs a used block covers; the band of the first page counts both for the line shown, and an assistant asks `check_competence_floor`. Nothing is refused below the floor.
+- **Old and new side by side** (`two-regulations`, 2027-01-02): an admin starts a regulation from a starting year on, on the page "Verordnungen" of a programme (`/exam/programmes/<id>/regulations`) or over MCP (`start_regulation`), for the table of lessons and any number of subjects in one step. It begins as a copy of the newest GKs, which are then changed; the preview names the classes and the other programmes it concerns. A class is told the GKs and the lessons of the year it started in. An amendment that holds for all at once is entered in place, as before.
+- **A line of the old regulation is copied into the new one**: each KK comes under the counterpart of its GK, and those whose GK is gone are named and stand without one.
 
 **Missing**
-- **No second regulation beside the first.** A curriculum holds one set of GKs; replacing them changes them for every class at once. Decided (2027-01-01): old and new regulation hold side by side, and a class follows the one of the year it started in (Jahrgang). How amendments arrive in Austria, and what follows for the model, is in `gaps.md`.
-- **No step "spread the old KKs".** Moving goes KK by KK. Nothing lists the KKs that lost their GK together with the new GKs to drop them on. "No GK without KK" is told since `legal-competence-floor`; "no KK without GK" is not a finding there and is told only as the group "without legal competence" on the first page.
+- **No step "spread the old KKs"** beyond the copy of a line: KKs whose GK has no counterpart are moved KK by KK. Nothing lists the KKs that lost their GK together with the new GKs to drop them on. "No GK without KK" is told since `legal-competence-floor`; "no KK without GK" is not a finding there and is told only as the group "without legal competence" on the first page.
 - Rights: none missing, the AV is an admin.
 
 ## UC-F2: The school arranges the GKs, also against other subjects
@@ -27,6 +28,7 @@
 - The board of a programme shows every subject over ten semesters, as blocks. An admin moves blocks; a block names the blocks it needs, also of other subjects, and the board tells every block that stands before or beside what it needs.
 - The curriculum's first page has a row for the grade and semester the school teaches each GK and each KK in, and tells where the school departs from the regulation.
 - The sheet of a subject on the board lists its GKs with regulation, school and class side by side.
+- With two regulations or two tables of lessons the board of the school's standard is read for one range of starting years ("Klassen mit Start"); the blocks are the same in all.
 
 **Missing**
 - **The board moves blocks, not GKs.** The GKs of all subjects side by side on one time axis exist only through the blocks that carry them. A GK no block carries yet is invisible on the board's grid, which is the state of every subject right after UC-F1. It is listed on the page Coverage and counted in the subject's sheet (`legal-competence-floor`), in words, not on the grid.

@@ -6,7 +6,10 @@
  * and for a class, and the writes of a line's and a class's planning and of
  * the needs, and the page Coverage of a programme with its data
  * (`legal-competence-floor`) and the coverage forecast of its classes
- * (`coverage-forecast`), which every teacher reads and nothing writes.
+ * (`coverage-forecast`), which every teacher reads and nothing writes, and
+ * the page Regulations (`regulations`): every teacher reads the programme's
+ * tables of lessons and its subjects' regulations side by side, and an admin
+ * starts, corrects and deletes them.
  *
  * The gates are here and nowhere else (class-curriculum design 6, 7,
  * curriculum-lines design 6): the school's standard, the programmes, the
@@ -49,6 +52,7 @@ import {
   requireLineChange,
   setDefaultLine,
   takeBackLineChange,
+  unlinkedByCopy,
   updateLine,
   withLineChange,
   withStretchChange,
@@ -56,6 +60,7 @@ import {
 import { deleteProgramme, getProgramme, listProgrammes, setProgramme, withProgrammeChange } from "./programmes.js";
 import { heldDirectory } from "./routes-classes.js";
 import { compareLine } from "./takeover.js";
+import { deleteRegulation, planStart, regulationsOfProgramme, setStartingYear, startRegulations } from "./regulations.js";
 import { createUndoStore, offerUndo } from "./undo.js";
 
 /** A record id; anything but a positive integer names nothing. */
@@ -64,6 +69,9 @@ function idOf(value) {
   if (id === null) throw new NotFoundError("exam.errors.noSuchRecord");
   return id;
 }
+
+/** The starting year a board is asked for, `?from=2028` (`regulations`): a year of its query, or null for that of the classes that start now. */
+const yearOf = (req) => (/^\d{4}$/.test(String(req.query?.from ?? "")) ? Number(req.query.from) : null);
 
 /** The key date of a request: an ISO date of its query, or null for today. */
 const dateOf = (req) => (typeof req.query?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) && !Number.isNaN(Date.parse(req.query.date)) ? req.query.date : null);
@@ -107,6 +115,29 @@ export function registerBoardRoutes(router, { db, handle, startPage, periods = [
     const id = idOf(req.params.id);
     return offerUndo(undo, req, res, withProgrammeChange(db, id, () => deleteProgramme(db, id)), { kind: "programme", id, admin: true });
   });
+
+  // ------------------------------------------------------------- regulations
+
+  // The programme's tables of lessons and its subjects' regulations side by side; every teacher reads them, `admin` says whether the session changes them.
+  api("get", "/programmes/:id/regulations", async (req) => ({
+    ...regulationsOfProgramme(db, idOf(req.params.id)),
+    programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })),
+    admin: await actsAsAdmin(req),
+  }));
+  // Starts a regulation, `{ year, programmeId, table, curriculumIds, confirm }`: without `confirm` what it would do, and nothing is stored. Not undone by
+  // Undo: what was started by mistake is deleted again on the page.
+  adminApi("post", "/regulations", (req) => {
+    const { confirm, ...input } = req.body ?? {};
+    return write(() => (confirm === true ? { started: true, ...startRegulations(db, input, onPage(req)) } : { started: false, ...planStart(db, input) }));
+  });
+  // A starting year, `{ year, confirm }`, and the deletion, `{ confirm }`, of a regulation or of a table of lessons; without `confirm` who it changes something for.
+  for (const [path, key] of [
+    ["/regulations/:id", "regulationId"],
+    ["/programme-tables/:id", "tableId"],
+  ]) {
+    adminApi("patch", path, (req) => write(() => setStartingYear(db, { [key]: idOf(req.params.id) }, req.body?.year, { confirm: req.body?.confirm === true }, onPage(req))));
+    adminApi("delete", path, (req) => write(() => deleteRegulation(db, { [key]: idOf(req.params.id) }, { confirm: req.body?.confirm === true || req.query?.confirm === "true" })));
+  }
 
   // What is below the floor over the programme's subjects (`legal-competence-floor`) and what its classes cover this year (`coverage-forecast`): every teacher reads it, nothing writes.
   api("get", "/programmes/:id/coverage", async (req) => {
@@ -158,10 +189,11 @@ export function registerBoardRoutes(router, { db, handle, startPage, periods = [
       places: places.map((place) => ({ ...place })),
     };
   });
-  // `{ name }` creates an empty line, `{ name, copyOf }` a copy of that line; whoever creates it owns it.
+  // `{ name }` creates an empty line, `{ name, copyOf }` a copy of that line; whoever creates it owns it. `regulationId` is the regulation it belongs to
+  // (`regulations`); a copy into another one than the line's names the competences left without a legal competence, `unlinked`.
   api("post", "/curricula/:id/lines", async (req) => {
-    const id = write(() => createLine(db, idOf(req.params.id), { name: req.body?.name, copyOf: req.body?.copyOf ?? null }, onPage(req)));
-    return lineAnswer(req, getLine(db, id));
+    const id = write(() => createLine(db, idOf(req.params.id), { name: req.body?.name, copyOf: req.body?.copyOf ?? null, regulationId: req.body?.regulationId ?? null }, onPage(req)));
+    return { ...(await lineAnswer(req, getLine(db, id))), unlinked: unlinkedByCopy(db, id) };
   });
   api("patch", "/lines/:id", async (req) => {
     const row = await ownedLine(req, idOf(req.params.id));
@@ -173,14 +205,16 @@ export function registerBoardRoutes(router, { db, handle, startPage, periods = [
     const row = await ownedLine(req, idOf(req.params.id));
     return write(() => deleteLine(db, row.id));
   });
-  adminApi("put", "/curricula/:id/default-line", (req) => write(() => setDefaultLine(db, idOf(req.params.id), req.body?.lineId ?? null)));
+  adminApi("put", "/curricula/:id/default-line", (req) => write(() => setDefaultLine(db, idOf(req.params.id), req.body?.lineId ?? null, { regulationId: req.body?.regulationId ?? null })));
 
   // ----------------------------------------------------------------- the board
 
-  /** The board a write answers: the one the page shows, with its key date. */
-  const board = async (req, shown) => boardOf(db, { ...shown, date: dateOf(req) }, await whoOf(req), { clock, people: people() });
+  /** The board a write answers: the one the page shows, with its key date, and for the school's standard and a line its starting year. */
+  const board = async (req, shown) => boardOf(db, { ...shown, date: dateOf(req), from: yearOf(req) }, await whoOf(req), { clock, people: people() });
   /** The class of a class's board, as far as the session sees it: any other is a path with nothing behind it. */
   const classOf = async (req) => boardClass(db, visibleRecord(db, await classScope(db, req), "class", idOf(req.params.id)));
+  /** Whether curriculum `curriculumId` is a subject of the table of lessons that holds for the class `klass` (`regulations`). */
+  const hasSubject = (klass, curriculumId) => getProgramme(db, klass.programme.id, null, { entry: klass.cohort.entry }).subjects.some((subject) => subject.curriculumId === curriculumId);
   /**
    * The class of a write to its planning of curriculum `curriculumId`,
    * refused unless the session changes that subject there (`layerRights`) and
@@ -188,8 +222,7 @@ export function registerBoardRoutes(router, { db, handle, startPage, periods = [
    */
   const layerOf = async (req, curriculumId) => {
     const klass = await classOf(req);
-    const subjects = getProgramme(db, klass.programme.id).subjects.map((subject) => subject.curriculumId);
-    if (!subjects.includes(curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+    if (!hasSubject(klass, curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
     if (!layerRights(db, await whoOf(req), klass, [curriculumId]).subjects.includes(curriculumId)) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
     return klass;
   };
@@ -353,7 +386,7 @@ export function registerBoardRoutes(router, { db, handle, startPage, periods = [
   api("get", "/classes/:id/curriculum/subjects/:curriculum/comparison", async (req) => {
     const curriculumId = idOf(req.params.curriculum);
     const klass = await classOf(req);
-    if (!getProgramme(db, klass.programme.id).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+    if (!hasSubject(klass, curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
     const today = todayOf();
     const heldBy = dateOf(req) ?? today;
     // The class's course of the current school year in the subject: where a block held already is marked as done earlier.
@@ -446,8 +479,15 @@ export function registerBoardRoutes(router, { db, handle, startPage, periods = [
     const programme = getProgramme(db, idOf(req.params.id));
     // `?line=<id>` shows that line; one that is none of the programme's subjects shows the school's standard.
     const lineId = /^[1-9]\d{0,9}$/.test(String(req.query?.line ?? "")) ? Number(req.query.line) : null;
-    return { params: { programme: String(programme.id), ...(lineId === null ? {} : { line: String(lineId) }) }, context: contextFromQuery(req.query) };
+    return { params: { programme: String(programme.id), ...(lineId === null ? {} : { line: String(lineId) }), ...(yearOf(req) === null ? {} : { from: String(yearOf(req)) }) }, context: contextFromQuery(req.query) };
   });
+  // The programme's regulations side by side (`regulations`); what changes something is an admin's.
+  page(
+    "/programmes/:id/regulations",
+    (t) => t("exam.pages.regulations"),
+    async (req) => ({ params: { programme: String(getProgramme(db, idOf(req.params.id)).id) }, context: contextFromQuery(req.query) }),
+    { kind: "regulations", current: "regulations" }
+  );
   // Coverage of a programme (`legal-competence-floor`): read-only, with the bar's choice kept.
   page(
     "/programmes/:id/coverage",

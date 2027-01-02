@@ -32,6 +32,7 @@ import "./curriculum.js";
 import "./subject.js";
 import "./class-curriculum.js";
 import "./floor.js";
+import "./regulations.js";
 import "./plan.js";
 
 export { ExamElement, defineExamElement, examApi } from "./frame.js";

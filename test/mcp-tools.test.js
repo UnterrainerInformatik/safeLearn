@@ -66,7 +66,7 @@ function caller(tools) {
  * those of a line (`curriculum-lines`), and a curriculum without one holds none.
  */
 function lineFor(db, curriculumId) {
-  return db.prepare("SELECT default_line_id AS id FROM curriculum WHERE id = ?").get(curriculumId).id ?? defaultLine(db, curriculumId, { by: { username: "tdent" } });
+  return db.prepare("SELECT default_line_id AS id FROM curriculum_regulation WHERE curriculum_id = ? AND from_year IS NULL").get(curriculumId).id ?? defaultLine(db, curriculumId, { by: { username: "tdent" } });
 }
 
 /** The refusal `promise` rejects with: a `ToolRefusal`, checked. */
@@ -1516,6 +1516,7 @@ describe("every tool", () => {
         "delete_line",
         "delete_programme",
         "delete_question",
+        "delete_regulation",
         "delete_sitting",
         "delete_test",
         "delete_year",
@@ -1538,7 +1539,8 @@ describe("every tool", () => {
     for (const name of ["set_programme", "set_class_block", "set_line_block", "set_class_pages", "set_line_pages", "set_block_needs", "set_block_competences", "update_line", "set_default_line", "rename_curriculum"]) assert.deepEqual(hints(name), [false, false, true], name);
     assert.deepEqual(hints("create_line"), [false, false, false]);
     // Lines (curriculum-lines): deleting one and dropping a class's own copy cannot be undone; a class's competences are written by set_competences with `classId`.
-    for (const name of ["delete_programme", "delete_line", "set_class_line"]) assert.deepEqual(hints(name).slice(0, 2), [false, true], name);
+    for (const name of ["delete_programme", "delete_line", "set_class_line", "delete_regulation"]) assert.deepEqual(hints(name).slice(0, 2), [false, true], name);
+    for (const name of ["start_regulation", "update_regulation"]) assert.equal(hints(name)[0], false, name);
     assert.ok(!names.has("set_class_competences"), "set_class_competences is gone");
     assert.ok(!names.has("set_course_blocks"), "set_course_blocks is gone");
     assert.equal(tools.find((tool) => tool.name === "set_results").annotations.idempotentHint, true, "set_results is idempotent");

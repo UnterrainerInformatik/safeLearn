@@ -32,6 +32,7 @@ import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
 import { classesOfCohort, currentYear, dateParam, inTransaction, InvalidInputError, NotFoundError, now, ConflictError } from "./classes.js";
+import { overlaps, subjectsOfTable, tablesOf, yearsOfLine } from "./regulations.js";
 
 /** Whether the database holds the places of lines yet (migration 068). */
 export function hasClassLayer(db) {
@@ -150,45 +151,52 @@ function blockRow(db, id) {
   return row;
 }
 
-/** The weekly lessons programme `programmeId` names for curriculum `curriculumId` by grade, `[n1 … n5]`; null when the curriculum is no subject of it. */
-export function lessonsIn(db, programmeId, curriculumId) {
-  const row = db.prepare("SELECT lessons_1, lessons_2, lessons_3, lessons_4, lessons_5 FROM programme_subject WHERE programme_id = ? AND curriculum_id = ?").get(programmeId, curriculumId);
-  return row ? boardGrades.map((grade) => row[`lessons_${grade}`]) : null;
+/**
+ * The weekly lessons programme `programmeId` - null for any - names for
+ * curriculum `curriculumId` by grade, `[n1 … n5]`, in those of its tables
+ * (`regulations`) that hold for a class that started in `years` (`{ from,
+ * until }`, null for no bound): in each grade the most any of them names.
+ * Null when the curriculum is a subject of none of them.
+ */
+export function lessonsIn(db, programmeId, curriculumId, years = { from: null, until: null }) {
+  const programmes = programmeId !== null && programmeId !== undefined ? [programmeId] : db.prepare("SELECT id FROM programme ORDER BY id").all().map((row) => row.id);
+  const found = programmes
+    .flatMap((id) => tablesOf(db, id).filter((table) => overlaps(table, years)))
+    .flatMap((table) => subjectsOfTable(db, table.id).filter((subject) => subject.curriculumId === curriculumId));
+  return found.length === 0 ? null : boardGrades.map((grade, index) => Math.max(...found.map((subject) => subject.lessons[index])));
 }
 
 /**
  * Whether curriculum `curriculumId` is taught in `grade` (`class-curriculum`,
  * "The board shows where a line or a class departs from the school"): by
  * programme `programmeId` when one is named - a class's, or the one a line's
- * board is shown for -, else by any programme that holds the curriculum. A
- * curriculum no programme holds is taught in every grade of the board.
+ * board is shown for -, else by any programme that holds the curriculum, in a
+ * table that holds for a class of `years` (`lessonsIn`). A curriculum no
+ * programme holds is taught in every grade of the board.
  */
-function taughtIn(db, curriculumId, grade, programmeId = null) {
-  if (programmeId !== null && programmeId !== undefined) {
-    const lessons = lessonsIn(db, programmeId, curriculumId);
-    if (lessons === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
-    return lessons[grade - 1] > 0;
-  }
-  const rows = db.prepare(`SELECT lessons_${grade} AS n FROM programme_subject WHERE curriculum_id = ?`).all(curriculumId);
-  return rows.length === 0 || rows.some((row) => row.n > 0);
+function taughtIn(db, curriculumId, grade, programmeId, years) {
+  const lessons = lessonsIn(db, programmeId, curriculumId, years);
+  if (lessons === null && programmeId !== null && programmeId !== undefined) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  return lessons === null || lessons[grade - 1] > 0;
 }
 
-/** The line and the block of a write to a line's planning: the line's row and the block's, refused for a block of another curriculum and for a subject programme `programmeId` does not hold. */
+/** The line and the block of a write to a line's planning: the line's row, the block's and `years`, the starting years of the line's classes (`yearsOfLine`), refused for a block of another curriculum and for a subject programme `programmeId` does not hold. */
 function lineAndBlock(db, lineId, blockId, programmeId) {
-  const line = Number.isInteger(lineId) ? db.prepare("SELECT id, curriculum_id FROM line WHERE id = ?").get(lineId) : null;
+  const line = Number.isInteger(lineId) ? db.prepare("SELECT * FROM line WHERE id = ?").get(lineId) : null;
   if (!line) throw new NotFoundError("exam.errors.lines.none");
   refuseClosedLine(db, lineId);
   const block = blockRow(db, blockId);
   if (block.curriculum_id !== line.curriculum_id) throw new NotFoundError("exam.errors.curriculum.noBlock");
-  if (programmeId !== null && programmeId !== undefined && lessonsIn(db, programmeId, block.curriculum_id) === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
-  return { line, block };
+  const years = yearsOfLine(db, line);
+  if (programmeId !== null && programmeId !== undefined && lessonsIn(db, programmeId, block.curriculum_id, years) === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  return { line, block, years };
 }
 
 /** A grade and semester a line may teach `block` in, as sent: refused outside the board and for a grade without lessons of the subject. */
-function checkedPlace(db, block, place, programmeId) {
+function checkedPlace(db, block, place, programmeId, years) {
   const { grade, semester } = place ?? {};
   if (!boardGrades.includes(grade) || (semester !== 1 && semester !== 2)) throw new InvalidInputError("exam.errors.classCurriculum.place");
-  if (!taughtIn(db, block.curriculum_id, grade, programmeId)) throw new InvalidInputError("exam.errors.classCurriculum.notTaught", { title: block.title, grade });
+  if (!taughtIn(db, block.curriculum_id, grade, programmeId, years)) throw new InvalidInputError("exam.errors.classCurriculum.notTaught", { title: block.title, grade });
   return { grade, semester };
 }
 
@@ -217,11 +225,11 @@ const writePlace = (db, lineId, blockId, { grade, semester }, username, at) =>
  * `placesOf`.
  */
 export function setLineBlock(db, lineId, blockId, place, { programmeId = null, username = null, at = now() } = {}) {
-  const { block } = lineAndBlock(db, lineId, blockId, programmeId);
+  const { block, years } = lineAndBlock(db, lineId, blockId, programmeId);
   const gone = () => db.prepare("DELETE FROM line_block WHERE line_id = ? AND block_id = ?").run(lineId, blockId);
   if (place === null || place === undefined) gone();
   else {
-    const checked = checkedPlace(db, block, place, programmeId);
+    const checked = checkedPlace(db, block, place, programmeId, years);
     if (block.offered !== 1 && checked.grade === block.grade && checked.semester === block.semester) gone();
     else writePlace(db, lineId, blockId, checked, username, at);
   }
@@ -243,14 +251,14 @@ export function setLineBlock(db, lineId, blockId, place, { programmeId = null, u
  */
 export function setLineBlockUse(db, lineId, blockId, use, { place = null, programmeId = null, username = null, at = now() } = {}) {
   if (typeof use !== "boolean") throw new InvalidInputError("exam.errors.subjectBlocks.use");
-  const { block } = lineAndBlock(db, lineId, blockId, programmeId);
+  const { block, years } = lineAndBlock(db, lineId, blockId, programmeId);
   if (!hasOffered(db)) throw new NotFoundError("exam.errors.curriculum.noBlock");
-  const sent = place === null || place === undefined ? null : checkedPlace(db, block, place, programmeId);
+  const sent = place === null || place === undefined ? null : checkedPlace(db, block, place, programmeId, years);
   if (block.offered === 1) {
     if (!use) db.prepare("DELETE FROM line_block WHERE line_id = ? AND block_id = ?").run(lineId, blockId);
     else {
       const held = db.prepare("SELECT grade, semester FROM line_block WHERE line_id = ? AND block_id = ?").get(lineId, blockId);
-      if (sent !== null || !held) writePlace(db, lineId, blockId, sent ?? checkedPlace(db, block, { grade: block.grade, semester: block.semester }, programmeId), username, at);
+      if (sent !== null || !held) writePlace(db, lineId, blockId, sent ?? checkedPlace(db, block, { grade: block.grade, semester: block.semester }, programmeId, years), username, at);
     }
   } else {
     if (use) db.prepare("DELETE FROM line_block_left WHERE line_id = ? AND block_id = ?").run(lineId, blockId);

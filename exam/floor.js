@@ -23,16 +23,20 @@
  * (`exam/competences.js`). A legal competence with one carried competence and
  * three missing ones is met; the three are still told there.
  *
+ * The legal competences checked are those of the line's regulation
+ * (`regulations`, `exam/regulations.js`).
+ *
  * The state follows from the line's competences and links alone: which pages
  * of a block a line takes, what a course marked as done earlier or as not
  * done, what was held and what was assessed do not change it.
  */
 
-import { currentClassOf } from "./class-curriculum.js";
+import { currentClassOf, lessonsIn } from "./class-curriculum.js";
 import { NotFoundError, programmeCodeOfClass, seesClass } from "./classes.js";
-import { carriersOf, competencesOf, legalCompetencesOf, missingOf } from "./competences.js";
-import { defaultLineId, followersOf, effectiveLineId, hasLines, lineView, linesOf, namedOwners } from "./lines.js";
+import { carriersOf, competencesOf, legalCompetencesOf, legalCompetencesOfLine, missingOf } from "./competences.js";
+import { followersOf, effectiveLineId, hasLines, lineView, linesOf, namedOwners } from "./lines.js";
 import { getProgramme } from "./programmes.js";
+import { regulationFor, regulationsOf } from "./regulations.js";
 import { subjectFamilies } from "./subject-colours.js";
 
 /** A legal competence as a finding names it. */
@@ -51,12 +55,13 @@ const legalOf = ({ id, number, name, grade }) => ({ id, number, name, grade });
  *   line does not use, `[{ id, title, reason }]` with `reason` `left` or
  *   `notTaken` (`missingOf`); empty for a competence no block covers yet.
  *
- * Every legal competence of the curriculum counts, in every grade. A
- * competence without a legal competence is no finding. Without a line, and
- * for a line of another curriculum, which holds no competence here, every
- * legal competence is without one.
+ * Every legal competence of the regulation the line belongs to
+ * (`regulations`) counts, in every grade, and none of another. A competence
+ * without a legal competence is no finding. Without a line, and for a line of
+ * another curriculum, which holds no competence here, every legal competence
+ * of the regulation that holds for the classes that start now is without one.
  */
-export function floorOfLine(db, curriculumId, lineId, legalCompetences = legalCompetencesOf(db, curriculumId)) {
+export function floorOfLine(db, curriculumId, lineId, legalCompetences = legalCompetencesFor(db, curriculumId, lineId)) {
   const competences = competencesOf(db, curriculumId, lineId);
   const under = new Map();
   for (const competence of competences) if (competence.legalId !== null) under.set(competence.legalId, [...(under.get(competence.legalId) ?? []), competence]);
@@ -70,6 +75,12 @@ export function floorOfLine(db, curriculumId, lineId, legalCompetences = legalCo
     else if (!own.some((competence) => carriers.has(competence.id))) notCarried.push({ ...legalOf(legal), competences: own.map(({ id, label, name }) => ({ id, label, name, blocks: unused.get(id) ?? [] })) });
   }
   return { withoutCompetence, notCarried };
+}
+
+/** The legal competences line `lineId` of curriculum `curriculumId` is held to; for none, and for a line of another curriculum, those of the regulation that holds now. */
+function legalCompetencesFor(db, curriculumId, lineId) {
+  const own = Number.isInteger(lineId) && db.prepare("SELECT 1 FROM line WHERE id = ? AND curriculum_id = ?").get(lineId, curriculumId) !== undefined;
+  return own ? legalCompetencesOfLine(db, lineId) : legalCompetencesOf(db, regulationFor(db, curriculumId)?.id);
 }
 
 /** The two counts of a floor, as the counters say them: `{ withoutCompetence, notCarried }`. */
@@ -96,7 +107,7 @@ function curriculumRow(db, id) {
  * those whose own copy is the line that holds today and that have a class in
  * the current school year, as far as `scope` sees that class, and with
  * `code` only the classes of the programme with that code. `[{ classId,
- * name, lineId, copiedFrom }]` by name, `copiedFrom` `{ id, name, gone }` of
+ * name, lineId, regulationId, copiedFrom }]` by name, `copiedFrom` `{ id, name, gone }` of
  * the line the copy was made from, or null. A stretch that ended is history
  * and is not among them, nor is a class that has left the school.
  */
@@ -109,7 +120,7 @@ function ownPlannings(db, curriculumId, scope, code = null) {
     if (!klass || !seesClass(scope, klass.id)) continue;
     if (code !== null && programmeCodeOfClass(klass.name) !== code) continue;
     if (effectiveLineId(db, cohort, curriculumId) !== row.id) continue;
-    found.push({ classId: klass.id, name: klass.name, lineId: row.id, copiedFrom: lineView(db, row).copiedFrom });
+    found.push({ classId: klass.id, name: klass.name, lineId: row.id, regulationId: row.regulation_id, copiedFrom: lineView(db, row).copiedFrom });
   }
   return found.sort((a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }));
 }
@@ -118,18 +129,23 @@ function ownPlannings(db, curriculumId, scope, code = null) {
  * What is below the floor in curriculum `curriculumId`, over its teachers'
  * lines and the classes planned for themselves:
  *
- * `{ id, name, fullName, legalCompetences, hasLine, lines, classes }` -
- * `legalCompetences` their number, `hasLine` whether the curriculum holds a
- * teachers' line.
+ * `{ id, name, fullName, legalCompetences, hasLine, regulations, lines,
+ * classes }` - `legalCompetences` the number of those of the regulation that
+ * holds for the classes that start now, `hasLine` whether the curriculum
+ * holds a teachers' line.
  *
- * - `lines`: every teachers' line, the default line first and the others by
- *   name, each `{ id, name, owners, default, classes, followed,
+ * - `regulations`: the curriculum's regulations (`regulations`), the newest
+ *   first, each `{ id, from, until, legalCompetences, hasLine }`;
+ * - `lines`: every teachers' line, those of the newest regulation first, and
+ *   within one its default line first and the others by name, each `{ id,
+ *   regulationId, name, owners, default, classes, followed,
  *   withoutCompetence, notCarried }`. `classes` are the classes that follow
  *   it (`followersOf`) as far as `who.scope` sees them, `[{ classId, name }]`;
  *   `followed` says whether any class follows it, whatever the session sees:
  *   whether a line is a draft does not depend on who looks.
  * - `classes`: the classes planned for themselves (`ownPlannings`), each
- *   `{ classId, name, lineId, copiedFrom, withoutCompetence, notCarried }`.
+ *   `{ classId, name, lineId, regulationId, copiedFrom, withoutCompetence,
+ *   notCarried }`.
  *
  * `who` is `{ scope }` (null for the module's own read, which sees every
  * class), `people` the directory for the owners' names, and `code` limits the
@@ -138,38 +154,43 @@ function ownPlannings(db, curriculumId, scope, code = null) {
 export function floorOfCurriculum(db, curriculumId, who = null, { people = null, code = null } = {}) {
   const row = curriculumRow(db, curriculumId);
   const scope = who?.scope ?? null;
-  const legalCompetences = legalCompetencesOf(db, curriculumId);
+  const legal = new Map(regulationsOf(db, curriculumId).map((each) => [each.id, legalCompetencesOf(db, each.id)]));
   const teachers = linesOf(db, curriculumId);
-  const defaultId = defaultLineId(db, curriculumId);
+  const regulations = regulationsOf(db, curriculumId)
+    .map(({ id, from, until }) => ({ id, from, until, legalCompetences: legal.get(id).length, hasLine: teachers.some((line) => line.regulationId === id) }))
+    .reverse();
+  const order = regulations.map((each) => each.id);
   const lines = teachers
     .map((line) => {
       const followers = followersOf(db, line.id);
       return {
         id: line.id,
+        regulationId: line.regulationId,
         name: line.name,
         owners: namedOwners(line.owners, people),
-        default: line.id === defaultId,
+        default: line.default,
         classes: followers.filter((each) => each.classId !== null && seesClass(scope, each.classId)).map(({ classId, name }) => ({ classId, name })),
         followed: followers.length > 0,
-        ...floorOfLine(db, curriculumId, line.id, legalCompetences),
+        ...floorOfLine(db, curriculumId, line.id, legal.get(line.regulationId)),
       };
     })
-    // `linesOf` answers by name; the default line goes first.
-    .sort((a, b) => Number(b.default) - Number(a.default));
-  const classes = ownPlannings(db, curriculumId, scope, code).map((each) => ({ ...each, ...floorOfLine(db, curriculumId, each.lineId, legalCompetences) }));
-  return { id: row.id, name: row.name, fullName: row.full_name ?? "", legalCompetences: legalCompetences.length, hasLine: teachers.length > 0, lines, classes };
+    // `linesOf` answers by name; the default line of a regulation goes first.
+    .sort((a, b) => order.indexOf(a.regulationId) - order.indexOf(b.regulationId) || Number(b.default) - Number(a.default));
+  const classes = ownPlannings(db, curriculumId, scope, code).map((each) => ({ ...each, ...floorOfLine(db, curriculumId, each.lineId, legal.get(each.regulationId)) }));
+  return { id: row.id, name: row.name, fullName: row.full_name ?? "", legalCompetences: legal.get(regulationFor(db, curriculumId).id).length, hasLine: teachers.length > 0, regulations, lines, classes };
 }
 
 /**
- * What is below the floor over all subjects of programme `programmeId`, in
- * the programme's order: `{ programme, subjects, summary }`.
+ * What is below the floor over all subjects of programme `programmeId`, those
+ * of any of its tables of lessons, in the newest's order and those of an
+ * older one alone last: `{ programme, subjects, summary }`.
  *
  * - `programme`: `{ id, name, code }`;
  * - `subjects`: each as `floorOfCurriculum` answers it, with the classes of
  *   this programme alone, `family` (its colour, `reader-course-colours`) and
  *   `lessons`, and every legal competence listed saying `outside`: whether
- *   the programme names no lessons of the subject in the grade the regulation
- *   names for it;
+ *   no table of the programme that holds for classes of the regulation names
+ *   lessons of the subject in the grade the regulation names for it;
  * - `summary`: `{ subjects, lines, classes, unfollowedLines }`, how many are
  *   below the floor - `lines` those a class follows, `unfollowedLines` the
  *   ones no class follows, counted apart, `classes` the classes planned for
@@ -181,9 +202,12 @@ export function floorOfProgramme(db, programmeId, who = null, { people = null } 
   const familyOf = subjectFamilies(db);
   const summary = { subjects: 0, lines: 0, classes: 0, unfollowedLines: 0 };
   const subjects = programme.subjects.map((subject) => {
-    const outside = (legal) => ({ ...legal, outside: (subject.lessons[legal.grade - 1] ?? 0) === 0 });
-    const marked = (entry) => ({ ...entry, withoutCompetence: entry.withoutCompetence.map(outside), notCarried: entry.notCarried.map(outside) });
     const found = floorOfCurriculum(db, subject.curriculumId, who, { people, code: programme.code });
+    const lessons = new Map(found.regulations.map((each) => [each.id, lessonsIn(db, programme.id, subject.curriculumId, each)]));
+    const marked = (entry) => {
+      const outside = (legal) => ({ ...legal, outside: (lessons.get(entry.regulationId)?.[legal.grade - 1] ?? 0) === 0 });
+      return { ...entry, withoutCompetence: entry.withoutCompetence.map(outside), notCarried: entry.notCarried.map(outside) };
+    };
     const lines = found.lines.map(marked);
     const classes = found.classes.map(marked);
     const taught = lines.filter((line) => line.followed && belowFloor(line)).length;

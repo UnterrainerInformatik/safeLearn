@@ -14504,3 +14504,209 @@ a.sl-exam-grade-link:hover {
     padding-left: var(--sl-exam-space-4);
   }
 }
+
+/* ------------------------------------------------------------------------
+   Regulations of a study programme (`regulations`): the tables of lessons and
+   the subjects' regulations side by side, a row per subject and a column per
+   starting year. What is missing says so in words; on a narrow screen each
+   row is a block of its own.
+   ------------------------------------------------------------------------ */
+.sl-exam-regulations-body {
+  margin-top: var(--sl-exam-space-4);
+}
+
+#markdown-content .sl-exam-regulations-what {
+  max-width: 75ch;
+  margin: 0 0 var(--sl-exam-space-3);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-regulations-scroll {
+  overflow-x: auto;
+}
+
+#markdown-content .sl-exam-regulations-table {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-regulations-table > tbody > tr > * {
+  min-width: 13em;
+  vertical-align: top;
+  text-align: left;
+}
+
+#markdown-content .sl-exam-table.sl-exam-regulations-table > tbody > tr > th {
+  max-width: 20em;
+  font-weight: 400;
+}
+
+.sl-exam-regulation-name {
+  font-weight: 600;
+}
+
+.sl-exam-regulation-full-name,
+.sl-exam-regulation-note,
+.sl-exam-regulation-aside {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-regulation-note,
+.sl-exam-regulation-aside {
+  display: block;
+}
+
+#markdown-content .sl-exam-regulation-cell p,
+#markdown-content .sl-exam-regulation-cell ul {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-regulation-changes ul,
+.sl-exam-regulation-plan ul {
+  padding-left: var(--sl-exam-space-4);
+}
+
+.sl-exam-regulation-changes {
+  margin: var(--sl-exam-space-2) 0;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-regulation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-regulation-range {
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+.sl-exam-regulation-lessons > summary {
+  padding: var(--sl-exam-space-1) 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-regulation-lessons .sl-exam-table {
+  width: auto;
+  margin: 0;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-regulation-lessons :is(th, td) {
+  padding: 1px var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-regulation-lessons .is-sum > * {
+  font-weight: 600;
+}
+
+.sl-exam-regulation-form,
+.sl-exam-regulation-fields,
+.sl-exam-regulation-plan {
+  display: grid;
+  gap: var(--sl-exam-space-3);
+  min-width: min(28em, 80vw);
+  max-width: 60ch;
+}
+
+.sl-exam-regulation-plan:focus {
+  outline: none;
+}
+
+.sl-exam-regulation-form :is(p, ul, h4) {
+  margin: 0;
+}
+
+.sl-exam-regulation-year-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-regulation-year {
+  width: 6em;
+}
+
+.sl-exam-regulation-tick {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  min-height: 28px;
+}
+
+.sl-exam-regulation-subjects {
+  margin: 0;
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3) var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-m);
+}
+
+.sl-exam-regulation-ticks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8em, 1fr));
+  gap: 0 var(--sl-exam-space-3);
+  margin-bottom: var(--sl-exam-space-2);
+}
+
+/* That a class's line belongs to another regulation than the class, in its subject's sheet. */
+.sl-exam-regulation-other svg {
+  width: 14px;
+  height: 14px;
+  color: var(--sl-exam-warning);
+  vertical-align: -2px;
+}
+
+/* Coverage tells each regulation of a subject apart. */
+.sl-exam-floor-regulation + .sl-exam-floor-regulation {
+  margin-top: var(--sl-exam-space-4);
+}
+
+#markdown-content .sl-exam-floor-subject h3.sl-exam-floor-regulation-head {
+  color: inherit;
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-floor-subject h4.sl-exam-floor-group {
+  margin: var(--sl-exam-space-2) 0 var(--sl-exam-space-1);
+  padding: 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .sl-exam-regulations-scroll {
+    overflow-x: visible;
+  }
+
+  #markdown-content .sl-exam-regulations-table,
+  #markdown-content .sl-exam-regulations-table > tbody,
+  #markdown-content .sl-exam-regulations-table > tbody > tr,
+  #markdown-content .sl-exam-regulations-table > tbody > tr > * {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  #markdown-content .sl-exam-regulations-table > thead {
+    display: none;
+  }
+
+  #markdown-content .sl-exam-regulations-table > tbody > tr {
+    margin-bottom: var(--sl-exam-space-4);
+  }
+
+  .sl-exam-regulation-cell::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--sl-exam-text-quiet);
+    font-size: var(--sl-exam-text-small);
+  }
+}

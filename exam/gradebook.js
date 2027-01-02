@@ -26,7 +26,8 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { assessedBy, checkedCompetences, competencesOfCourse, coverageOf, coveredEarlier, earlierOfClass, earlierOfStudents, hasCompetences, legalCompetencesOf, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
+import { lineIdOfCourse } from "./lines.js";
+import { assessedBy, checkedCompetences, competencesOfCourse, coverageOf, coveredEarlier, earlierOfClass, earlierOfStudents, hasCompetences, legalCompetencesOfLine, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -311,8 +312,8 @@ export function stillAssessing(db, course, date, competences) {
  * results the sheet shows (`courseEntries`); a closed year tells only the
  * columns'. `entries` spares reading them again.
  *
- * `legalCompetences` are the curriculum's (legal-competences L5), empty when
- * it holds none. With some, an open year also tells `coverage`: the course's
+ * `legalCompetences` are those of the regulation the line belongs to
+ * (legal-competences L5, `regulations`), empty when it holds none. With some, an open year also tells `coverage`: the course's
  * per legal competence (`coverageOf`), and `coverageFor(username)`, that of
  * one student.
  *
@@ -332,7 +333,7 @@ function courseCompetences(db, course, entries = null) {
   const competences = all.filter(({ id }) => due.has(id) || named.has(id));
   const linked = new Set(competences.map((competence) => competence.legalId));
   const divided = new Set(all.map((competence) => competence.legalId));
-  const legalCompetences = legalCompetencesOf(db, course.curriculumId).filter(
+  const legalCompetences = legalCompetencesOfLine(db, lineIdOfCourse(db, course)).filter(
     (legal) => linked.has(legal.id) || (!divided.has(legal.id) && (course.grade === null || course.grade === undefined || (legal.taughtGrade ?? legal.grade) === course.grade))
   );
   if (course.year.closed) return { competences, legalCompetences, columns, missing: null, coverage: null };

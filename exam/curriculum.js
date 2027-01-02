@@ -26,6 +26,11 @@
  * the page's name at every read and never stored; an item whose path names no
  * page is kept and reads as dead.
  *
+ * The blocks are one set for all regulations of a curriculum (`regulations`,
+ * `exam/regulations.js`); the legal competences told here are those of one:
+ * of the line shown, of the one asked for, else of the one that holds for the
+ * classes that start now.
+ *
  * `course.curriculum_id` and `plan_entry.item_id` carry no foreign key
  * (migration 045): deleting a curriculum clears the courses of open years,
  * and an item id that names nothing any more is harmless, as ids are never
@@ -35,11 +40,12 @@
 import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
-import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, missingOf, ticksOf } from "./competences.js";
+import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, legalCompetencesOfLine, missingOf, ticksOf } from "./competences.js";
 import { currentClassOf, hasItemUse, hasOffered, itemUseOf, placesOf, setLineItemUse, useIn } from "./class-curriculum.js";
 import { defaultLineId, effectiveLine, followersOf, getLine, hasLines, layersNamed, linesOf, mayChangeLine, namedOwners } from "./lines.js";
 import { floorCountsOfLine } from "./floor.js";
 import { hasGrades } from "./course-scope.js";
+import { hasRegulations, regulationFor, regulationsInDetail, regulationsOf } from "./regulations.js";
 import { giveSubjectColours, subjectFamilies } from "./subject-colours.js";
 import { ConflictError, currentYear, ForbiddenError, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
@@ -283,24 +289,26 @@ export function coursesUsing(db, id, scope = null, { currentOnly = false } = {})
  * The grades curriculum `id` holds something in, in order: those of its
  * blocks, of its legal competences - where the regulation names them and
  * where the school teaches them -, of the competences of its lines and of its
- * lesson plans.
+ * lesson plans. With `regulationId` the legal competences and the lines are
+ * those of that regulation alone (`regulations`).
  */
-export function gradesOf(db, id) {
+export function gradesOf(db, id, regulationId = null) {
   if (!hasGrades(db)) return [];
+  const own = (alias = "") => (regulationId === null ? "" : ` AND ${alias}regulation_id = ?2`);
   return db
     .prepare(
       `SELECT grade FROM curriculum_block WHERE curriculum_id = ?1
-       UNION SELECT grade FROM legal_competence WHERE curriculum_id = ?1
-       UNION SELECT taught_grade FROM legal_competence WHERE curriculum_id = ?1 AND taught_grade IS NOT NULL
-       UNION SELECT h.grade FROM line_competence h JOIN line k ON k.id = h.line_id WHERE k.curriculum_id = ?1 AND h.grade IS NOT NULL
+       UNION SELECT grade FROM legal_competence WHERE curriculum_id = ?1${own()}
+       UNION SELECT taught_grade FROM legal_competence WHERE curriculum_id = ?1 AND taught_grade IS NOT NULL${own()}
+       UNION SELECT h.grade FROM line_competence h JOIN line k ON k.id = h.line_id WHERE k.curriculum_id = ?1 AND h.grade IS NOT NULL${own("k.")}
        UNION SELECT grade FROM forecast WHERE curriculum_id = ?1
        ORDER BY 1`
     )
-    .all(id)
+    .all(id, ...(regulationId === null ? [] : [regulationId]))
     .map((row) => row.grade);
 }
 
-/** A curriculum's default line as `{ id, name }`, or null. */
+/** The default line of the regulation that holds for the classes that start now, as `{ id, name }`, or null. */
 function defaultLineOf(db, curriculumId) {
   const id = defaultLineId(db, curriculumId);
   return id === null ? null : { id, name: getLine(db, id).name };
@@ -310,30 +318,53 @@ function defaultLineOf(db, curriculumId) {
  * The line a page of curriculum `curriculumId` shows (curriculum-lines design
  * 8): `lineId` when it names a line of the curriculum - a teachers' line or a
  * class's copy -, else the line the class over the years `cohort` follows or
- * its own copy, else the curriculum's default line, else its first line by
- * name; null for a curriculum without a line. Answers `{ line, lines,
- * defaultLineId }`: `line` (`lineView`) with its owners by name from the
- * directory `people`, and with `may`, whether `who` (`{ admin, username,
- * scope }`) may change it, when given; `lines` the curriculum's teachers'
- * lines.
+ * its own copy, else of one regulation (`regulations`) its default line, else
+ * its first line by name; null for a regulation without a line. That
+ * regulation is `regulationId` when it names one of the curriculum, else the
+ * one that holds for the class, which started in `entry`, and without a class
+ * the one of the classes that start now.
+ *
+ * Answers `{ line, lines, defaultLineId, regulation, regulations }`: `line`
+ * (`lineView`) with its owners by name from the directory `people`, and with
+ * `may`, whether `who` (`{ admin, username, scope }`) may change it, when
+ * given; `regulation`, `{ id, from, until }`, the one the line shown belongs
+ * to, `lines` its teachers' lines and `defaultLineId` its default line;
+ * `regulations` all of the curriculum's (`regulationsInDetail`). A curriculum
+ * with several also says `otherLines`, `[{ id, name, regulationId }]`, the
+ * teachers' lines of the others.
  */
-export function shownLine(db, curriculumId, { lineId = null, cohort = null, who = null, people = null } = {}) {
+export function shownLine(db, curriculumId, { lineId = null, cohort = null, entry = cohort?.entry ?? null, regulationId = null, who = null, people = null } = {}) {
   if (!hasLines(db)) return { line: null, lines: [], defaultLineId: null };
   const named = (line) => ({ ...line, owners: namedOwners(line.owners, people) });
-  const lines = linesOf(db, curriculumId);
-  const asked = Number.isInteger(lineId) ? db.prepare("SELECT id FROM line WHERE id = ? AND curriculum_id = ?").get(lineId, curriculumId) : null;
-  const id = asked?.id ?? (cohort ? effectiveLine(db, cohort, curriculumId)?.id : null) ?? defaultLineId(db, curriculumId) ?? lines[0]?.id ?? null;
+  const list = regulationsOf(db, curriculumId);
+  const asked = Number.isInteger(lineId) ? db.prepare("SELECT * FROM line WHERE id = ? AND curriculum_id = ?").get(lineId, curriculumId) : null;
+  const chosen = regulationId === null ? null : list.find((each) => each.id === regulationId);
+  const followed = asked ?? (chosen ? null : cohort ? effectiveLine(db, cohort, curriculumId) : null);
+  const holds = followed ? list.find((each) => each.id === (followed.regulation_id ?? null)) : (chosen ?? regulationFor(db, curriculumId, entry));
+  const everyLine = linesOf(db, curriculumId);
+  const lines = everyLine.filter((line) => line.regulationId === holds.id);
+  const id = followed?.id ?? holds.defaultLineId ?? lines[0]?.id ?? null;
   const line = id === null ? null : getLine(db, id);
   // A class's copy carries no name of its own: it is named after its class, that of the current school year where there is one.
   if (line?.own) line.className = currentClassOf(db, line.cohort)?.name ?? `${line.cohort.letters}`;
-  return { line: line ? { ...named(line), ...(who ? { may: mayChangeLine(db, who, line) } : {}) } : null, lines: lines.map(named), defaultLineId: defaultLineId(db, curriculumId) };
+  return {
+    line: line ? { ...named(line), ...(who ? { may: mayChangeLine(db, who, line) } : {}) } : null,
+    lines: lines.map(named),
+    defaultLineId: holds.defaultLineId,
+    ...(hasRegulations(db) ? { regulation: { id: holds.id, from: holds.from, until: holds.until }, regulations: regulationsInDetail(db, curriculumId) } : {}),
+    ...(list.length > 1 ? { otherLines: everyLine.filter((each) => each.regulationId !== holds.id).map(({ id: otherId, name, regulationId: of }) => ({ id: otherId, name, regulationId: of })) } : {}),
+  };
 }
+
+/** The legal competences a page shows with what `shownLine` answered: those of the line, without one those of the regulation shown. */
+const legalShown = (db, { line, regulation }) => (line ? legalCompetencesOfLine(db, line.id) : legalCompetencesOf(db, regulation?.id));
 
 /**
  * The curricula by name, each with the `grades` it holds blocks or legal
  * competences in, the number of its items (dividers not
  * counted) and the courses of the current school year that use it, as far as
- * `scope` sees their classes, the number of its `lines`, its `defaultLine` (`{ id, name }` or null), and the numbers of the `competences` of that line and of its `legalCompetences`. With `insights`, which only the page's route
+ * `scope` sees their classes, the number of its `lines`, its `defaultLine` (`{ id, name }` or null), and the numbers of the `competences` of that line and of its `legalCompetences`:
+ * the last three of the regulation that holds for the classes that start now, and `regulations` tells them of each (`regulationsInDetail`). With `insights`, which only the page's route
  * asks for (planning-page-insights D10), also how many `lessonPlans` it has
  * and how many of its items name a page that is `gone`.
  */
@@ -355,7 +386,8 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
       lines: linesOf(db, row.id).length,
       defaultLine: defaultLineOf(db, row.id),
       competences: competencesOf(db, row.id, defaultLineId(db, row.id)).length,
-      legalCompetences: legalCompetencesOf(db, row.id).length,
+      legalCompetences: legalCompetencesOf(db, regulationFor(db, row.id).id).length,
+      regulations: regulationsInDetail(db, row.id),
       courses: coursesUsing(db, row.id, scope, { currentOnly: true }),
       ...(insights ? { lessonPlans: forecastsOfCurriculum(db, row.id).length, gone: paths.all(row.id).filter((item) => !handoutResolves(item.path)).length } : {}),
     }));
@@ -398,12 +430,13 @@ export function testHintsOf(db, id) {
  * courses of open years that use it, for the confirmation of deleting it.
  * Competences belong to a line (`curriculum-lines`): `line` is the line shown
  * (`shownLine`: `lineId`, else that of the class over the years `cohort`,
- * else the default line, else the first), null for a curriculum without one,
- * with `lines` and `defaultLineId`. `competences` are that line's in order
+ * else of the regulation `regulationId`, or the one that holds, the default
+ * line, else the first), null for a regulation without one, with `lines`,
+ * `defaultLineId`, `regulation` and `regulations`. `competences` are that line's in order
  * (`competencesOf`), each with its `label` and `legalId`; each block says
  * what it `covers` there, and while there are any, its pages and online tests
- * carry the ticks of that line. `legalCompetences` are the regulation's sentences they belong to, in
- * order (`legalCompetencesOf`). A presentation says whether it requires a
+ * carry the ticks of that line. `legalCompetences` are the sentences of the
+ * regulation shown they belong to, in order (`legalCompetencesOf`). A presentation says whether it requires a
  * page and an online test says whether it is `offered` in its block and
  * whether the line shown `used`s it, with `reason` (`left`, `notTaken`) when
  * not (`block-page-offers`); without a line `used` is what the school's
@@ -425,11 +458,11 @@ export function testHintsOf(db, id) {
  * `grade` then names the grade asked for. The test hints stay the whole
  * curriculum's: a competence assessed in another grade needs no test here.
  */
-export function getCurriculum(db, id, scope = null, { username = null, grade = null, lineId = null, cohort = null, who = null, people = null } = {}) {
+export function getCurriculum(db, id, scope = null, { username = null, grade = null, lineId = null, cohort = null, entry = undefined, regulationId = null, who = null, people = null } = {}) {
   const row = curriculumRow(db, id);
   const only = grade === null || grade === undefined ? null : checkedGrade(grade);
   const items = db.prepare("SELECT * FROM curriculum_item WHERE block_id = ? ORDER BY position, id");
-  const shown = shownLine(db, id, { lineId, cohort, who, people });
+  const shown = shownLine(db, id, { lineId, cohort, entry, regulationId, who, people });
   const layer = shown.line?.id ?? null;
   const competences = competencesOf(db, id, layer);
   const ticks = competences.length > 0 ? ticksOf(db, id, layer, competences) : null;
@@ -455,7 +488,7 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
       count: coursesChoosing(db, forecast.id).length,
       own: ownCourseChoosing(db, forecast.id, username),
     }));
-  const legalCompetences = legalCompetencesOf(db, id);
+  const legalCompetences = legalShown(db, shown);
   const listed = only === null ? { competences, legalCompetences } : competencesOfGrade(only, competences, legalCompetences, blocks);
   return {
     id: row.id,
@@ -463,7 +496,7 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
     fullName: row.full_name ?? "",
     // The colour family of the subject of its name (`reader-course-colours`), null without one.
     family: subjectFamilies(db)(row.name),
-    grades: gradesOf(db, id),
+    grades: gradesOf(db, id, shown.regulation?.id),
     ...(only === null ? {} : { grade: only }),
     ...shown,
     ...listed,
@@ -493,8 +526,9 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * `courses` are those of the current year that use it, as far as `scope`
  * sees them, each with its `grade`. The competences, what each block
  * `covers` and everything told of them are those of one line (`shownLine`),
- * answered as `line` with `lines` and `defaultLineId`; the legal competences
- * and the blocks are the school's whatever the line.
+ * answered as `line` with `lines`, `defaultLineId`, `regulation` and
+ * `regulations`; the legal competences are those of the regulation shown and
+ * the blocks the school's, whatever line of it.
  *
  * `told` says per grade where the school departs from the regulation, derived
  * here and stored nowhere: `[{ grade, legal, fromOther }]`, a grade for each
@@ -517,13 +551,13 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * of legal competences without a competence and of those whose competences
  * no block the line uses covers (`floorOfLine`); null without a line.
  */
-export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, who = null, people = null } = {}) {
+export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, entry = undefined, regulationId = null, who = null, people = null } = {}) {
   const row = curriculumRow(db, id);
-  const shown = shownLine(db, id, { lineId, cohort, who, people });
+  const shown = shownLine(db, id, { lineId, cohort, entry, regulationId, who, people });
   const layer = shown.line?.id ?? null;
   const competences = competencesOf(db, id, layer);
-  const legalCompetences = legalCompetencesOf(db, id);
-  const grades = gradesOf(db, id);
+  const legalCompetences = legalShown(db, shown);
+  const grades = gradesOf(db, id, shown.regulation?.id);
   const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item WHERE block_id = ? AND kind <> 'divider'");
   const covers = coversOf(db, layer);
   const places = placesOf(db, id, layer);
@@ -637,10 +671,11 @@ function checkedPosition(position, length) {
   return position;
 }
 
-/** The study programmes that hold curriculum `id` as a subject (`study-programmes`), by name: `[{ id, name, code }]`. */
+/** The study programmes that hold curriculum `id` as a subject of any of their tables of lessons (`study-programmes`), by name: `[{ id, name, code }]`. */
 function programmesHolding(db, id) {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'programme_subject'").get()) return [];
-  return db.prepare("SELECT p.id, p.name, p.code FROM programme p JOIN programme_subject s ON s.programme_id = p.id WHERE s.curriculum_id = ? ORDER BY p.name COLLATE NOCASE").all(id).map((row) => ({ ...row }));
+  const held = hasRegulations(db) ? "SELECT t.programme_id FROM programme_table t JOIN programme_subject s ON s.table_id = t.id" : "SELECT s.programme_id FROM programme_subject s";
+  return db.prepare(`SELECT p.id, p.name, p.code FROM programme p WHERE p.id IN (${held} WHERE s.curriculum_id = ?) ORDER BY p.name COLLATE NOCASE`).all(id).map((row) => ({ ...row }));
 }
 
 /** Whether the database holds a curriculum's full name yet (migration 067): a migration before it runs on curricula too. */

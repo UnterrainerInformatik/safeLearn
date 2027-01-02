@@ -33,6 +33,7 @@ import {
 import { asRefusal, cohortOf, ConflictError, currentYear, ForbiddenError, getCourse, inTransaction, InvalidInputError, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
 import { setLineItemUse } from "./class-curriculum.js";
 import { effectiveLine, lineRow, mayChangeClass, mayChangeLine, requireLineChange, withLineChange } from "./lines.js";
+import { entryOfClass } from "./regulations.js";
 import {
   addBlock,
   addItems,
@@ -290,23 +291,31 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const id = (value) => (/^[1-9]\d{0,9}$/.test(String(value ?? "")) ? Number(value) : null);
     return id(req.headers?.["exam-line"]) ?? (req.method === "GET" ? id(req.query?.line) : null);
   };
+  /** The regulation a request of a curriculum's page names (`regulations`), shown without a line: by the header `Exam-Regulation`, for a reading also by the query `regulation`; null for none. */
+  const regulationAsked = (req) => {
+    const id = (value) => (/^[1-9]\d{0,9}$/.test(String(value ?? "")) ? Number(value) : null);
+    return id(req.headers?.["exam-regulation"]) ?? (req.method === "GET" ? id(req.query?.regulation) : null);
+  };
   /**
    * The class over the years a reading was opened for: that of the course
    * the query `course` names, which the pages carry on from the bar, as far
-   * as the session sees it. The page then shows the line that class follows,
-   * or its own copy. Null while a line is named, and for a write.
+   * as the session sees it, as `{ cohort, entry }`: `entry` the year it
+   * started in, also for a class without a grade, whose `cohort` is null.
+   * The page then shows the line that class follows, or its own copy. Empty
+   * while a line or a regulation is named, and for a write.
    */
-  const cohortAsked = async (req) => {
-    if (req.method !== "GET" || lineAsked(req) !== null || !/^[1-9]\d{0,9}$/.test(String(req.query?.course ?? ""))) return null;
+  const classAsked = async (req) => {
+    if (req.method !== "GET" || lineAsked(req) !== null || regulationAsked(req) !== null || !/^[1-9]\d{0,9}$/.test(String(req.query?.course ?? ""))) return { cohort: null, entry: null };
     try {
       const course = getCourse(db, visibleRecord(db, await classScope(db, req), "course", Number(req.query.course)));
-      return course.cohort ?? cohortOf(course.className, course.year);
+      const cohort = course.cohort ?? cohortOf(course.className, course.year);
+      return { cohort, entry: entryOfClass(cohort, course.year) };
     } catch {
-      return null;
+      return { cohort: null, entry: null };
     }
   };
   /**
-   * The class a curriculum's page was opened for (`cohortAsked`), as the
+   * The class a curriculum's page was opened for (`classAsked`), as the
    * page of a grade needs it to take and leave pages for that class alone
    * (`block-page-offers`): `{ id, name, follows, may }` - `follows` whether
    * the class still follows a line or none, so that a change of its own cuts
@@ -314,14 +323,14 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
    * subject. Null without such a class.
    */
   const classShown = async (req, curriculumId) => {
-    const cohort = await cohortAsked(req);
+    const { cohort } = await classAsked(req);
     if (cohort === null) return null;
     const course = getCourse(db, Number(req.query.course));
     const line = effectiveLine(db, cohort, curriculumId);
     return { id: course.classId, name: course.className, follows: !line || line.name !== null, may: mayChangeClass(db, await whoOf(req), cohort, curriculumId) };
   };
-  /** What `getCurriculum` and `subjectOf` need to show the line the request names, with whether the session may change it and its owners by name. */
-  const lineShown = async (req) => ({ lineId: lineAsked(req), cohort: await cohortAsked(req), who: await whoOf(req), people: people() });
+  /** What `getCurriculum` and `subjectOf` need to show the line or the regulation the request names, with whether the session may change it and its owners by name. */
+  const lineShown = async (req) => ({ lineId: lineAsked(req), ...(await classAsked(req)), regulationId: regulationAsked(req), who: await whoOf(req), people: people() });
   /**
    * The line a write of a curriculum's page changes: the one the request
    * names, a line of curriculum `curriculumId`. Refused without one - the
@@ -536,7 +545,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   };
   frameApi("post", "/curricula/:id/legal-competences", (req) => {
     const id = idOf(req.params.id);
-    const added = addLegalCompetence(db, id, req.body ?? {}, onPage(req));
+    // Of the regulation the page shows (`regulations`): that of its line, or the one shown without a line.
+    const line = lineAsked(req);
+    const regulationId = req.body?.regulationId ?? (line !== null ? lineRow(db, line).regulation_id : regulationAsked(req));
+    const added = addLegalCompetence(db, id, { ...(req.body ?? {}), regulationId }, onPage(req));
     return { added, ...getCurriculum(db, id) };
   });
   frameApi("patch", "/legal-competences/:id", (req) => {

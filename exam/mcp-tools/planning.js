@@ -28,7 +28,8 @@ import { doneEarlierView, setDoneEarlier, setNotDone, setupView } from "../plann
 import { startPlannedAssignments } from "../submissions.js";
 import { notifySittings } from "../live.js";
 import { titleMatches } from "../handout-title.js";
-import { layerArgs, layersText, lineAddressing } from "./lines.js";
+import { regulationMeant } from "../regulations.js";
+import { layerArgs, layersText, lineAddressing, regulationArg, regulationsText } from "./lines.js";
 import { competenceSemesters, competenceViews, destroys, id, reads, withCompetenceViews, withLessonPlanNames, writes } from "./shared.js";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -255,9 +256,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "List curricula",
       description:
         "Lists the curricula of the instance by name, each with `grades`, the grades (Schulstufen) it holds blocks or legal competences in, the number of its items (dividers not counted), `lines`, the number of its lines (German Vorlage; list_lines), `defaultLine` (`id`, `name`; null for none), " +
-        "the number of `competences` of that default line, the number of its `legalCompetences` and the courses of " +
+        "the number of `competences` of that default line, the number of its `legalCompetences` - these three of the regulation that holds for the classes that start in the current school year -, `regulations`, each with `id`, `from`, `until`, `legalCompetences` and `lines` (their numbers) and `defaultLine`, and the courses of " +
         "the current school year that use it, as far as you see their classes. A curriculum is one subject over all its grades and belongs to no school year; " +
-        "the classes of every grade share it, and a course works on the grade of its class.",
+        `the classes of every grade share it, and a course works on the grade of its class. ${regulationsText}`,
       inputSchema: {},
       annotations: reads,
       handler: async (args, req) => ({ curricula: listCurricula(db, await classScope(db, req)) }),
@@ -276,6 +277,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`legalCompetences` lists the regulation's sentences the curriculum answers to, by grade and in order: `id`, `number` (the regulation's grade and its place within it, e.g. `4.1`), `name`, `description` (the " +
         "sentence), `subjectMatter`, `source`, `grade` and `semester` as the regulation names them, and `taughtGrade` and `taughtSemester`, where the school teaches it, both null while that is where the regulation names it; nothing is ticked on them. " +
         `Competences belong to a line (German Vorlage), not to the curriculum. ${layersText} The answer shows one line and names it in \`line\` (\`id\`, \`name\`, \`owners\`, \`default\`, \`may\`: whether you may change it; for a class's own copy \`cohort\` and \`copiedFrom\`): the one of \`lineId\`, else the line or the own copy of the class \`classId\`, else the curriculum's default line; \`lines\` lists the curriculum's lines. ` +
+        `${regulationsText} The answer shows one and names it in \`regulation\`: that of the line shown, else the one of \`regulationId\`, else the one of the class or of the classes that start in the current school year; \`legalCompetences\`, \`lines\` and \`defaultLineId\` are its, \`regulations\` lists all of them, and \`otherLines\` the lines of the others. ` +
         "`competences` lists what the students are to be able to do in that line, in order: `id`, `number`, `label`, `legalId`, `name`, `description`, `semester` (`first`, " +
         "`second` or `year`), `grade`, a grade of its own or null, `taughtGrade`, the grade it is taught in, `requiredGrade`, the regulation's, and `shift`: `forward` when it is taught in an earlier grade than the regulation names, `back` when in a later one, else null. " +
         "`legalId` is the legal competence a competence belongs to, or null; they are ordered by it, those without one last, " +
@@ -294,10 +296,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`expectedCategory` names where it would be - and, while it requires no test and carries competences, `testHint`: the ids of its competences that no graded work, " +
         "online test or test slide of the curriculum carries, which a test of this slide would assess. `testSlidesWithoutQuestions` counts the test slides without a question set. " +
         "Mark a slide with set_curriculum's `testRequired`. No tool creates the test of a slide: use create_test and create_sitting.",
-      inputSchema: { curriculumId: id("curriculum"), grade: z.number().int().optional().describe("Only this grade (1 to 9), as its page shows it. Left out: the whole curriculum."), ...layerArgs },
+      inputSchema: { curriculumId: id("curriculum"), grade: z.number().int().optional().describe("Only this grade (1 to 9), as its page shows it. Left out: the whole curriculum."), ...layerArgs, regulationId: id("regulation").optional().describe("A regulation of the curriculum, from `regulations`: show it with its default line, else its first line by name, else without a line. Not needed with `lineId` or `classId`, which decide it.") },
       annotations: reads,
-      handler: async ({ curriculumId, grade, lineId, classId }, req) => {
-        const { forecasts, ...curriculum } = getCurriculum(db, curriculumId, await classScope(db, req), { grade: grade ?? null, ...(await address.shownOf(req, { lineId, classId })) });
+      handler: async ({ curriculumId, grade, lineId, classId, regulationId }, req) => {
+        if (regulationId !== undefined) regulationMeant(db, curriculumId, regulationId);
+        const { forecasts, ...curriculum } = getCurriculum(db, curriculumId, await classScope(db, req), { grade: grade ?? null, ...(await address.shownOf(req, { lineId, classId })), regulationId: lineId === undefined && classId === undefined ? (regulationId ?? null) : null });
         return { ...withCompetenceViews(curriculum), lessonPlans: forecasts.map(({ id: lessonPlanId, name, grade: ofGrade, courses }) => ({ id: lessonPlanId, name, grade: ofGrade, courses })) };
       },
     }),
@@ -451,7 +454,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "you call it, naming the ones that go. All or nothing: a taken, empty or long name, a description over 1000 characters, an unknown " +
         "semester, a grade outside 1 to 9, a competence without a legal competence and without a grade, or an id that is no competence of the line stores nothing, and the refusal names every refused part. " +
         "`grade` assigns a competence to the grade it is taught in, when that is another than its legal competence's; `null` takes the assignment back. `legalId` puts a competence under a " +
-        "legal competence of the curriculum: left out, a competence keeps the one it has and a new one has none; `null` takes it away. The " +
+        "legal competence of the regulation the line belongs to: left out, a competence keeps the one it has and a new one has none; `null` takes it away. The " +
         "competences are kept in the order you send within each legal competence, so the answer's order differs from yours when you mix them. " +
         "To split a legal competence into finer competences, propose them to the teacher first and write them only after they agreed; keep the id " +
         "of the competence that exists, so it keeps its ticks. A new competence is covered by no block: say which blocks cover it with set_block_competences. Answers `line`, the `competences` with their ids, `legalId` and `label`, in their order, " +
@@ -488,21 +491,22 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Write a curriculum's legal competences",
       gate: "admin",
       description:
-        "An admin's: a teacher's call is refused. Writes the legal competences of a curriculum as a whole, in the order you send them within each grade, at most 24 in each grade: the sentences of the official " +
+        "An admin's: a teacher's call is refused. Writes the legal competences of one regulation (German Verordnung) of a curriculum as a whole, in the order you send them within each grade, at most 24 in each grade: the sentences of the official " +
         "curriculum (Lehrplan) that its competences answer to. `description` is the regulation's sentence word for word - do not shorten or " +
         "rephrase it -, `subjectMatter` its Lehrstoff, `source` where it stands, and `grade` and `semester` where the regulation names it. " +
         "`taughtGrade` with `taughtSemester` assigns it to where the school teaches it instead; `taughtGrade: null` takes that back. Nothing is ticked on a legal competence; the competences " +
         "below it (set_competences, `legalId`) are what pages and columns carry. An entry with the `id` of a legal competence changes it and " +
-        "keeps its competences, one without adds one, and one you leave out is removed. Removing a legal competence removes no competence and " +
+        "keeps its competences, one without adds one, and one you leave out is removed. Keep an id only while it is still the same legal competence, however it is reworded: two regulations are compared by it, and a copy counts as the same one; for another legal competence leave the id out. " +
+        "Of a curriculum with several regulations name one by `regulationId`: the others stay as they are, and a change that is to hold for every class at once is made in each. Removing a legal competence removes no competence and " +
         "no tick: its competences stay, without a legal competence. All or nothing: a taken, empty or long name, a text that is too long, an " +
-        "unknown semester, a missing grade or one outside 1 to 9, an id of another curriculum or more than 24 entries in a grade stores nothing, and the refusal names every refused part. " +
+        "unknown semester, a missing grade or one outside 1 to 9, an id of another curriculum or regulation or more than 24 entries in a grade stores nothing, and the refusal names every refused part. " +
         "Answers the `legalCompetences` with their ids and, in `removed`, each one that went with its `name` and the `competences` that lost it.",
-      inputSchema: { curriculumId: id("curriculum"), legalCompetences: z.array(legalCompetenceEntry).describe("Every legal competence of the curriculum, in order.") },
+      inputSchema: { curriculumId: id("curriculum"), legalCompetences: z.array(legalCompetenceEntry).describe("Every legal competence of the regulation, in order."), regulationId: regulationArg("The regulation whose legal competences you write.") },
       annotations: { ...writes, idempotentHint: true },
-      handler: async ({ curriculumId, legalCompetences }, req) => {
-        const { removed } = setLegalCompetences(db, curriculumId, competenceInput(legalCompetences), byTool(req));
+      handler: async ({ curriculumId, legalCompetences, regulationId }, req) => {
+        const { removed } = setLegalCompetences(db, curriculumId, competenceInput(legalCompetences), byTool(req), { regulationId: regulationId ?? null });
         return {
-          legalCompetences: competenceViews(legalCompetencesOf(db, curriculumId)),
+          legalCompetences: competenceViews(legalCompetencesOf(db, regulationMeant(db, curriculumId, regulationId ?? null).id)),
           removed: removed.map(({ removed: gone, name, competences }) => ({ id: gone, name, competences })),
         };
       },

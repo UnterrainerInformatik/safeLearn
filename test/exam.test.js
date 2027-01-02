@@ -22339,11 +22339,11 @@ describe("the lines of a curriculum on its pages and in the gradebook (curriculu
       // The default line is set by an admin, on the same page; a class that chose none follows it.
       const frame = admin.page;
       await openPage(frame, subjectPath(`?line=${dent}`), ".sl-exam-line-select");
-      assert.deepEqual(await menuKeys(frame), ["new", "copy", "edit", "default", "delete"]);
+      assert.deepEqual(await menuKeys(frame), ["new", "copy", "edit", "default", "delete", "regulation"]);
       await runLineMenu("default", frame);
       await frame.waitForFunction(() => /Default line/.test(document.querySelector("[data-line-owners]")?.textContent ?? ""), { timeout: 10000 });
       assert.deepEqual([(await chooser(frame)).options, await announced(frame)], [["Dent (default)", "Team"], "Dent is now the default line: a class that has chosen none follows it."]);
-      assert.deepEqual(await menuKeys(frame), ["new", "copy", "edit"], "the default line is not deleted");
+      assert.deepEqual(await menuKeys(frame), ["new", "copy", "edit", "regulation"], "the default line is not deleted");
       await shot("first-page-admin", frame);
       // Opened without a line, the page shows the default line.
       await openPage(page, subjectPath(), ".sl-exam-line-select");

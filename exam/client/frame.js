@@ -66,6 +66,17 @@ export function setApiLine(lineId) {
   apiLine = lineId ?? null;
 }
 
+let apiRegulation = null;
+
+/**
+ * Says which regulation (`regulations`) a curriculum's page shows while it
+ * shows no line, by its id; null for none. Every request carries it (header
+ * `Exam-Regulation`). With a line the line's own regulation is meant.
+ */
+export function setApiRegulation(regulationId) {
+  apiRegulation = regulationId ?? null;
+}
+
 /**
  * A request to the module's API with the session cookie. `body`, if given, is
  * sent as JSON. Resolves to the answer's JSON; rejects with an `ExamApiError`
@@ -76,7 +87,7 @@ export async function examApi(path, { method = "GET", body, onUndo = null } = {}
   const init = {
     method,
     credentials: "same-origin",
-    headers: { Accept: "application/json", ...(apiView ? { "Exam-View": apiView } : {}), ...(apiLine ? { "Exam-Line": String(apiLine) } : {}) },
+    headers: { Accept: "application/json", ...(apiView ? { "Exam-View": apiView } : {}), ...(apiLine ? { "Exam-Line": String(apiLine) } : {}), ...(apiRegulation ? { "Exam-Regulation": String(apiRegulation) } : {}) },
   };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";

@@ -10,33 +10,48 @@
  * Opened from a course (`?course=` of the bar) the page shows the line that
  * course's class follows, or the class's own copy.
  *
+ * Where the curriculum holds more than one regulation (`regulations`) the
+ * chooser names the one shown and offers the others, and its lines are those
+ * of that regulation. A line in the address fixes the regulation; one without
+ * a line is named by `?regulation=`. A line is created in the regulation
+ * shown, and one of another regulation can be copied into it.
+ *
  * `view` is the page's element: it holds `data` (`line`, `lines`,
- * `defaultLineId`, `id`, `name`), says with `frame` whether the session acts
+ * `defaultLineId`, `regulation`, `regulations`, `otherLines`, `id`, `name`), says with `frame` whether the session acts
  * as an admin, and draws itself anew with `reload()`.
  */
 
-import { announce, button, clearRefusals, examApi, focusField, format, h, menu, openDialog, refusal, refusalNotice, setApiLine, t } from "./frame.js";
+import { announce, button, clearRefusals, examApi, focusField, format, h, menu, openDialog, refusal, refusalNotice, setApiLine, setApiRegulation, t } from "./frame.js";
+import { proposedYear, rangeName, rangeShort, startDialog } from "./regulations.js";
 
-/** The query a curriculum's page reads itself with: the line its address names, else the course the bar chose. */
+/** The query a curriculum's page reads itself with: the line its address names, else the regulation, else the course the bar chose. */
 export function lineQuery() {
   const query = new URLSearchParams(location.search);
   const line = query.get("line");
   if (/^[1-9]\d*$/.test(line ?? "")) return { line };
+  const regulation = query.get("regulation");
+  if (/^[1-9]\d*$/.test(regulation ?? "")) return { regulation };
   // The address names the course before the bar is drawn; the bar names the one it chose from what it remembers.
   const course = /^[1-9]\d*$/.test(query.get("course") ?? "") ? query.get("course") : document.querySelector(".sl-exam-bar")?.dataset.course;
   return course ? { course } : {};
 }
 
-/** Takes the line an answer shows as the page's: every request names it from now on. */
+/** Takes the line an answer shows as the page's, without one the regulation: every request names it from now on. */
 export function keepLine(data) {
-  if (data && "line" in data) setApiLine(data.line?.id ?? null);
+  if (!data || !("line" in data)) return;
+  setApiLine(data.line?.id ?? null);
+  setApiRegulation(data.line || (data.regulations ?? []).length < 2 ? null : data.regulation.id);
+  // The regulation an address names stands there only until a line of it is shown.
+  if (data.line && new URLSearchParams(location.search).has("regulation")) remember(data.line.id);
 }
 
-/** Writes the line shown into the page's address, so a link opens the same line. */
-function remember(lineId) {
+/** Writes the line shown, or the regulation of none, into the page's address, so a link opens the same. */
+function remember(lineId, regulationId = null) {
   const query = new URLSearchParams(location.search);
   if (lineId === null) query.delete("line");
   else query.set("line", String(lineId));
+  if (regulationId === null) query.delete("regulation");
+  else query.set("regulation", String(regulationId));
   const text = query.toString();
   history.replaceState(history.state, "", `${location.pathname}${text ? `?${text}` : ""}`);
 }
@@ -44,7 +59,16 @@ function remember(lineId) {
 /** Shows line `lineId` on the page of `view`. */
 export function showLine(view, lineId) {
   setApiLine(lineId);
+  setApiRegulation(null);
   remember(lineId);
+  return view.reload();
+}
+
+/** Shows regulation `regulationId` on the page of `view`: its default line, else its first, else its legal competences without a line. */
+function showRegulation(view, regulationId) {
+  setApiLine(null);
+  setApiRegulation(regulationId);
+  remember(null, regulationId);
   return view.reload();
 }
 
@@ -96,29 +120,71 @@ function nameDialog({ title, label, value = "", confirm, send, extra = null }) {
  */
 export function lineChooser(view) {
   const { data } = view;
-  const { line, lines = [] } = data;
+  const { line, lines = [], regulation = null, regulations = [], otherLines = [] } = data;
+  const several = regulations.length > 1;
   const create = (copyOf = null) =>
     nameDialog({
       title: copyOf ? t("exam.lines.copyTitle", { name: copyOf.name }) : t("exam.lines.newTitle", { curriculum: data.name }),
       label: t("exam.lines.name"),
       confirm: copyOf ? t("exam.lines.copyConfirm") : t("exam.lines.newConfirm"),
-      extra: h("p", { class: "sl-exam-quiet" }, copyOf ? t("exam.lines.copyHint", { name: copyOf.name }) : t("exam.lines.newHint")),
+      extra: [
+        h("p", { class: "sl-exam-quiet" }, copyOf ? t("exam.lines.copyHint", { name: copyOf.name }) : t("exam.lines.newHint")),
+        several ? h("p", { class: "sl-exam-quiet", "data-line-regulation": String(regulation.id) }, t("exam.regulations.lineBelongs", { range: rangeName(regulation) })) : null,
+      ],
       send: async (name) => {
-        const made = await examApi(`/curricula/${data.id}/lines`, { method: "POST", body: { name, ...(copyOf ? { copyOf: copyOf.id } : {}) } });
+        const made = await examApi(`/curricula/${data.id}/lines`, { method: "POST", body: { name, ...(copyOf ? { copyOf: copyOf.id } : {}), ...(several ? { regulationId: regulation.id } : {}) } });
         clearRefusals();
-        announce(t("exam.lines.created", { name: made.name }));
+        const loose = made.unlinked ?? [];
+        announce([t("exam.lines.created", { name: made.name }), loose.length > 0 ? t("exam.regulations.unlinked", { names: loose.map((each) => each.name).join(", ") }) : null].filter(Boolean).join(" "));
         await showLine(view, made.id);
       },
     });
+  // A line of another regulation, chosen first, then copied into the one shown.
+  const copyOther = () => {
+    const pick = h(
+      "select",
+      { class: "sl-exam-board-select", "data-focus": "other-line" },
+      regulations.filter((each) => otherLines.some((other) => other.regulationId === each.id)).map((each) => h("optgroup", { label: rangeName(each) }, otherLines.filter((other) => other.regulationId === each.id).map((other) => h("option", { value: String(other.id) }, other.name))))
+    );
+    const go = () => {
+      const chosen = otherLines.find((other) => other.id === Number(pick.value));
+      dialog.close();
+      create(chosen);
+    };
+    const dialog = openDialog({
+      title: t("exam.regulations.copyOtherTitle"),
+      class: "sl-exam-line-dialog",
+      body: h("form", { class: "sl-exam-line-form", onSubmit: (event) => (event.preventDefault(), go()) }, h("label", {}, t("exam.lines.line"), " ", pick), h("p", { class: "sl-exam-quiet" }, t("exam.regulations.copyOtherHint"))),
+      actions: [button({ label: t("exam.regulations.next"), kind: "primary", "data-focus": "other-line-next", action: go }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    });
+    pick.focus();
+  };
+  // The regulation shown, by the starting years it holds for; named only where there is more than one.
+  const regulationPick = several
+    ? h(
+        "div",
+        { class: "sl-exam-board-tool sl-exam-regulation-tool" },
+        h(
+          "label",
+          { class: "sl-exam-line-pick" },
+          h("span", { class: "sl-exam-board-tool-name" }, t("exam.regulations.startedLabel")),
+          h("select", { class: "sl-exam-board-select", "data-focus": "regulation", onChange: (event) => showRegulation(view, Number(event.target.value)) }, regulations.map((each) => h("option", { value: String(each.id), selected: each.id === regulation.id }, rangeShort(each))))
+        )
+      )
+    : null;
   if (!line) {
     // A curriculum without a line shows the legal competences and the blocks, and leads to its first line.
-    return h(
-      "div",
-      { class: "sl-exam-board-tool sl-exam-line-tool", role: "group", "aria-label": t("exam.lines.line") },
-      h("span", { class: "sl-exam-board-tool-name" }, t("exam.lines.line")),
-      h("span", { class: "sl-exam-line-none" }, t("exam.lines.none")),
-      button({ label: t("exam.lines.newFirst"), "data-focus": "line-new", "aria-haspopup": "dialog", action: () => create() })
-    );
+    return [
+      regulationPick,
+      h(
+        "div",
+        { class: "sl-exam-board-tool sl-exam-line-tool", role: "group", "aria-label": t("exam.lines.line") },
+        h("span", { class: "sl-exam-board-tool-name" }, t("exam.lines.line")),
+        h("span", { class: "sl-exam-line-none" }, several ? t("exam.regulations.noLineYet") : t("exam.lines.none")),
+        button({ label: t("exam.lines.newFirst"), "data-focus": "line-new", "aria-haspopup": "dialog", action: () => create() }),
+        otherLines.length > 0 ? button({ label: t("exam.regulations.copyOther"), "data-focus": "line-copy-other", "aria-haspopup": "dialog", action: copyOther }) : null
+      ),
+    ];
   }
   const select = h(
     "select",
@@ -165,21 +231,38 @@ export function lineChooser(view) {
   const items = [
     { key: "new", label: t("exam.lines.new"), action: () => create() },
     own ? { key: "copy", label: t("exam.lines.copy", { name: line.name }), action: () => create(line) } : null,
+    otherLines.length > 0 ? { key: "copy-other", label: t("exam.regulations.copyOther"), action: copyOther } : null,
     own && line.may ? { key: "edit", label: t("exam.lines.edit"), action: rename } : null,
     own && view.frame && !line.default ? { key: "default", label: t("exam.lines.makeDefault"), action: makeDefault } : null,
     // The default line and a line a class follows cannot go: the refusal names the classes.
     own && line.may && !line.default ? { key: "delete", label: t("exam.lines.delete"), danger: remove } : null,
+    // A regulation for this curriculum alone; for a whole programme it is started on the page Regulations.
+    view.frame && view.startsRegulations
+      ? {
+          key: "regulation",
+          label: t("exam.regulations.start"),
+          action: () =>
+            startDialog({
+              subjects: [{ curriculumId: data.id, name: data.name }],
+              year: proposedYear(regulations.map((each) => each.from)),
+              done: (answer) => showRegulation(view, answer.created.regulations[0].id),
+            }),
+        }
+      : null,
   ].filter(Boolean);
   const told = line.own
     ? line.copiedFrom?.name
       ? t("exam.lines.ownSince", { date: line.cutAt ? format.date(line.cutAt) : "", line: line.copiedFrom.name })
       : t("exam.lines.ownSinceNoLine", { date: line.cutAt ? format.date(line.cutAt) : "" })
     : `${ownerNames(line)}${line.default ? ` · ${t("exam.lines.default")}` : ""}`;
-  return h(
-    "div",
-    { class: "sl-exam-board-tool sl-exam-line-tool", role: "group", "aria-label": t("exam.lines.line") },
-    h("label", { class: "sl-exam-line-pick" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.lines.line")), select),
-    h("span", { class: "sl-exam-line-owners-told", "data-line-owners": "" }, told),
-    menu({ label: t("exam.lines.menu"), items, class: "sl-exam-line-menu" })
-  );
+  return [
+    regulationPick,
+    h(
+      "div",
+      { class: "sl-exam-board-tool sl-exam-line-tool", role: "group", "aria-label": t("exam.lines.line") },
+      h("label", { class: "sl-exam-line-pick" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.lines.line")), select),
+      h("span", { class: "sl-exam-line-owners-told", "data-line-owners": "" }, told),
+      menu({ label: t("exam.lines.menu"), items, class: "sl-exam-line-menu" })
+    ),
+  ];
 }

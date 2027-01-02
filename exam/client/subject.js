@@ -78,6 +78,11 @@ class SubjectView extends CurriculumView {
     return this.root;
   }
 
+  /** This page's line menu also starts a regulation for the curriculum (`regulations`). */
+  get startsRegulations() {
+    return true;
+  }
+
   /** The grades the page shows: those that hold something and those added here, in order. */
   shownGrades() {
     return [...new Set([...(this.data.grades ?? []), ...this.added])].sort((a, b) => a - b);

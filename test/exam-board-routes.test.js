@@ -892,7 +892,7 @@ describe("programmes and a class's curriculum over MCP (mcp-planning-tools)", ()
 
   test("the descriptions say whose a write is, and no tool writes a semester as 4.1", () => {
     const tools = new Map(examTools(db, { periods }).map((each) => [each.name, each]));
-    for (const name of ["set_programme", "delete_programme", "set_block_needs", "set_legal_competences", "delete_curriculum", "set_default_line", "rename_curriculum"]) assert.match(tools.get(name).description, /admin/i, name);
+    for (const name of ["set_programme", "delete_programme", "set_block_needs", "set_legal_competences", "delete_curriculum", "set_default_line", "rename_curriculum", "start_regulation", "update_regulation", "delete_regulation"]) assert.match(tools.get(name).description, /admin/i, name);
     assert.match(tools.get("set_curriculum").description, /admin/i);
     assert.equal(tools.has("set_class_competences"), false);
     for (const name of ["set_class_block", "set_class_line"]) assert.match(tools.get(name).description, /class/i, name);

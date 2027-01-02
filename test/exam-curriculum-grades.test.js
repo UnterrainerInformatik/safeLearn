@@ -33,6 +33,7 @@ import "../exam/planned.js";
 import { setDoneEarlier } from "../exam/planned-setup.js";
 import { setProgramme } from "../exam/programmes.js";
 import { withCurriculumChange } from "../exam/undo.js";
+import { regulationFor } from "../exam/regulations.js";
 import { at, mondays, openPlanned, pages, periods, plannedSchool } from "./planned-fixtures.js";
 
 /**
@@ -261,7 +262,7 @@ describe("the migration to 066", () => {
         { letters: "ahif", entry: 2022, curriculum_id: 1 },
         { letters: "bhif", entry: 2023, curriculum_id: 1 },
       ]);
-      assert.deepEqual(rows("SELECT default_line_id FROM curriculum"), [{ default_line_id: null }]);
+      assert.deepEqual(rows("SELECT default_line_id FROM curriculum_regulation"), [{ default_line_id: null }]);
       assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
       // A departure belongs to no school year, goes with its block, and goes when the school moves the block onto its place.
       old.exec("UPDATE line_block SET by = 'x' WHERE block_id = 2");
@@ -433,7 +434,7 @@ describe("one curriculum over the grades of its subject", () => {
     test("a competence follows its legal competence; assigned to another grade it is brought forward or moved back, and its label stays", () => {
       const made = subject();
       const view = (id) => (({ label, grade, taughtGrade, requiredGrade, shift }) => [label, grade, taughtGrade, requiredGrade, shift])(made.labels()[id]);
-      assert.deepEqual(legalCompetencesOf(db, made.id).map((each) => [each.number, each.grade, each.semester, each.taughtGrade, each.taughtSemester]), [["4.1", 4, 1, null, null], ["5.1", 5, 1, null, null], ["5.2", 5, 2, null, null]]);
+      assert.deepEqual(legalCompetencesOf(db, regulationFor(db, made.id).id).map((each) => [each.number, each.grade, each.semester, each.taughtGrade, each.taughtSemester]), [["4.1", 4, 1, null, null], ["5.1", 5, 1, null, null], ["5.2", 5, 2, null, null]]);
       assert.deepEqual(view(made.c.k8s), ["5.1.3", null, 5, 5, null]);
       updateCompetence(db, made.line, made.c.k8s, { grade: 4 });
       assert.deepEqual(view(made.c.k8s), ["5.1.3", 4, 4, 5, "forward"]);
@@ -451,7 +452,7 @@ describe("one curriculum over the grades of its subject", () => {
       const made = subject();
       updateCompetence(db, made.line, made.c.cqrs, { grade: 3 });
       updateLegalCompetence(db, made.l.distributed, { taughtGrade: 4, taughtSemester: 2 });
-      const legal = () => legalCompetencesOf(db, made.id).find((each) => each.id === made.l.distributed);
+      const legal = () => legalCompetencesOf(db, regulationFor(db, made.id).id).find((each) => each.id === made.l.distributed);
       assert.deepEqual([legal().number, legal().grade, legal().semester, legal().taughtGrade, legal().taughtSemester], ["5.1", 5, 1, 4, 2]);
       const taught = () => [made.c.acid, made.c.cqrs, made.c.k8s].map((id) => [made.labels()[id].label, made.labels()[id].taughtGrade, made.labels()[id].shift]);
       assert.deepEqual(taught(), [["5.1.1", 4, "forward"], ["5.1.2", 3, "forward"], ["5.1.3", 4, "forward"]]);
@@ -476,16 +477,16 @@ describe("one curriculum over the grades of its subject", () => {
       updateLegalCompetence(db, made.l.distributed, { taughtGrade: 4 });
       removeLegalCompetence(db, made.l.distributed);
       assert.deepEqual([made.c.acid, made.c.cqrs, made.c.k8s].map((id) => [made.labels()[id].label, made.labels()[id].grade]), [["4.–.1", 4], ["4.–.2", 4], ["4.–.3", 4]], "they stay in the grade they were taught in");
-      assert.deepEqual(legalCompetencesOf(db, made.id).map((each) => each.number), ["4.1", "5.1"], "numbered within their grade");
+      assert.deepEqual(legalCompetencesOf(db, regulationFor(db, made.id).id).map((each) => each.number), ["4.1", "5.1"], "numbered within their grade");
     });
 
     test("at most 24 legal competences in a grade of the regulation, and 24 competences taught in a grade, each grade for itself", () => {
       const made = subject();
       const more = (grade, count) => Array.from({ length: count }, (_, index) => ({ name: `L${grade}-${index}`, grade }));
-      const kept = legalCompetencesOf(db, made.id).map(({ id, name }) => ({ id, name }));
+      const kept = legalCompetencesOf(db, regulationFor(db, made.id).id).map(({ id, name }) => ({ id, name }));
       setLegalCompetences(db, made.id, [...kept, ...more(4, 23), ...more(5, 22), ...more(1, 24)]);
-      assert.deepEqual([1, 4, 5].map((grade) => legalCompetencesOf(db, made.id).filter((each) => each.grade === grade).length), [24, 24, 24]);
-      assert.equal(legalCompetencesOf(db, made.id).at(-1).number, "5.24");
+      assert.deepEqual([1, 4, 5].map((grade) => legalCompetencesOf(db, regulationFor(db, made.id).id).filter((each) => each.grade === grade).length), [24, 24, 24]);
+      assert.equal(legalCompetencesOf(db, regulationFor(db, made.id).id).at(-1).number, "5.24");
       assert.equal(keyOf(() => addLegalCompetence(db, made.id, { name: "One more", grade: 4 })), "exam.errors.legalCompetences.limit");
       assert.ok(addLegalCompetence(db, made.id, { name: "Another grade", grade: 2 }));
       // Competences count where they are taught: 24 in grade 5, then one more only in another grade.

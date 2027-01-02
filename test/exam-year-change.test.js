@@ -431,7 +431,7 @@ describe("the triggers", () => {
       assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, rows, `${table} kept its rows`);
     }
     // What a class holds over its school years is of no year (class-curriculum, migration 067): it is written beside a closed one.
-    for (const table of ["line", "line_owner", "line_competence", "line_block", "line_block_competence", "class_line", "block_need", "programme", "programme_subject"]) assert.ok(!tablesOfAYear(db).includes(table), `${table} belongs to no school year`);
+    for (const table of ["line", "line_owner", "line_competence", "line_block", "line_block_competence", "class_line", "block_need", "programme", "programme_subject", "programme_table", "curriculum_regulation"]) assert.ok(!tablesOfAYear(db).includes(table), `${table} belongs to no school year`);
     assert.equal(db.prepare("UPDATE line_block SET semester = 2").run().changes, 1, "the class of the closed year goes on in the next");
     assert.equal(db.prepare("DELETE FROM line_block").run().changes, 1);
   });

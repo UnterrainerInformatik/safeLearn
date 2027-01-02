@@ -13,6 +13,8 @@
  * Two lines that are no copies of each other hold different competences and
  * meet only in the legal competences, so the comparison is told per legal
  * competence: both sides are shown, and nothing is merged into one state.
+ * Where the two lines belong to two regulations (`regulations`), a legal
+ * competence and the one it was copied from are told as the same one.
  * Held and assessed are read as the board of a class reads them
  * (`class-board.js`), over all the class's school years, closed ones
  * included; an earlier stretch's columns are read by that stretch's line.
@@ -24,9 +26,10 @@
 import { afterSemester, coursesOfCohort, heldItemsOf, heldOf, heldUntil, yearsOfCohort } from "./class-board.js";
 import { dayBefore, placesOf, semesterLabel } from "./class-curriculum.js";
 import { NotFoundError, viennaToday } from "./classes.js";
-import { carriersOf, competencesOf, legalCompetencesOf } from "./competences.js";
+import { carriersOf, competencesOf, legalCompetencesOf, legalCompetencesOfLine } from "./competences.js";
 import { assessedBetween } from "./gradebook.js";
 import { lineRow, stretchesOf } from "./lines.js";
+import { counterpartsIn, regulationFor } from "./regulations.js";
 
 /**
  * What the class over the years `cohort` had under each line it followed in
@@ -35,8 +38,9 @@ import { lineRow, stretchesOf } from "./lines.js";
  * legalId, assessed, line }`, each stretch's columns read by that stretch's
  * line. A competence two stretches hold is told by the later one's wording
  * and is assessed once either assessed it; `line` is the name of the line it
- * was held in, null for the class's own planning. The comparison of a
- * takeover and the coverage forecast both read it, so they cannot disagree on
+ * was held in, null for the class's own planning. `legalId` is of the
+ * regulation of that line (`regulations`): who tells it under another one
+ * translates it (`counterpartsIn`). The comparison of a takeover and the coverage forecast both read it, so they cannot disagree on
  * what is assessed.
  */
 export function assessedOverStretches(db, cohort, curriculumId, until, { courses = coursesOfCohort(db, cohort, curriculumId), stretches = stretchesOf(db, cohort, curriculumId) } = {}) {
@@ -71,8 +75,10 @@ export function assessedOverStretches(db, cohort, curriculumId, until, { courses
  *
  * - `change`: `{ lineId, name, date, candidate }`, `candidate` for a line and
  *   day sent; `name` null for the class's own planning.
- * - `legal`: per legal competence of the curriculum `{ id, number, name, had,
- *   expects, covered }`. `had` are the competences the class's lines before
+ * - `legal`: per legal competence of the regulation the line belongs to -
+ *   without a line, of the class's - `{ id, number, name, had, expects,
+ *   covered }`; what was had under one of another regulation counts for its
+ *   counterpart there. `had` are the competences the class's lines before
  *   the day held under it, `[{ id, label, name, assessed, line }]`:
  *   `assessed` whether a gradebook column of the class's courses dated before
  *   the day, within the stretch of that line and read by it, assessed it, and
@@ -83,7 +89,8 @@ export function assessedOverStretches(db, cohort, curriculumId, until, { courses
  *   class on the day - or none covers it and the grade it is taught in is not
  *   over -, else `open`. `covered` says whether anything under the legal
  *   competence was assessed before the day.
- * - `other`: `{ had, expects }`, the competences without a legal competence.
+ * - `other`: `{ had, expects }`, the competences without a legal competence
+ *   and those whose legal competence has no counterpart.
  * - `blocks`: `open`, the blocks the line teaches in a semester that is over
  *   on the day and of which the class has not held every page and online
  *   test; `held`, those it teaches in a semester that is not over and that
@@ -116,6 +123,10 @@ export function compareLine(db, cohort, curriculumId, { lineId = null, date = nu
 
   // What the class had: the competences of each stretch before the day, with whether a column of that stretch assessed them.
   const had = assessedOverStretches(db, cohort, curriculumId, until, { courses, stretches });
+  // Told by the regulation of the line compared (`regulations`).
+  const regulationId = target ? (target.regulation_id ?? null) : (regulationFor(db, curriculumId, cohort.entry)?.id ?? null);
+  const counterpart = counterpartsIn(db, curriculumId, regulationId);
+  for (const [id, each] of had) had.set(id, { ...each, legalId: counterpart(each.legalId) });
 
   // What the line expects.
   const places = placesOf(db, curriculumId, targetId);
@@ -128,7 +139,7 @@ export function compareLine(db, cohort, curriculumId, { lineId = null, date = nu
   });
 
   const side = (list, legalId) => list.filter((each) => each.legalId === legalId).map(({ legalId: _, ...told }) => told);
-  const legal = legalCompetencesOf(db, curriculumId).map((each) => {
+  const legal = (target ? legalCompetencesOfLine(db, targetId) : legalCompetencesOf(db, regulationId)).map((each) => {
     const theirs = side([...had.values()], each.id);
     const wanted = side(expects, each.id);
     return { id: each.id, number: each.number, name: each.name, had: theirs, expects: wanted, covered: theirs.some((competence) => competence.assessed) };

@@ -1762,6 +1762,48 @@
       ],
       "corpus": []
     },
+    "test/exam-regulations.test.js": {
+      "what": "Regulations and tables of lessons by starting year without a browser (regulations), on temporary databases and a corpus of its own: the step to migration 073, which makes everything stored the first regulation and the first table with every id, and what the database refuses across regulations; which one a starting year names, the ranges of a programme and the default line of a class's regulation; the one step that starts a table and regulations as it was told before, a shared subject that is there already, the refused years, a class that keeps its line and another that cannot choose it, a starting year between its neighbours and the deletion refused for a first one and while a line belongs to it; one subject with two regulations and two tables read by the programme, the page's data with what changed, the boards, the first page, a line copied into the other regulation, Coverage, a takeover's comparison and the coverage forecast; the routes as a teacher, an admin and a student; and the MCP tools, where a write names its regulation once there are several.",
+      "guards": [
+        "exam/regulations.js",
+        "exam/migrations/073-two-regulations.sql",
+        "exam/programmes.js",
+        "exam/competences.js",
+        "exam/lines.js",
+        "exam/curriculum.js",
+        "exam/class-board.js",
+        "exam/class-curriculum.js",
+        "exam/floor.js",
+        "exam/takeover.js",
+        "exam/coverage-forecast.js",
+        "exam/routes-board.js",
+        "exam/routes-plan.js",
+        "exam/mcp-tools/programmes.js",
+        "exam/mcp-tools/planning.js",
+        "exam/mcp-tools/lines.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-regulations-page.test.js": {
+      "what": "Regulations in the browser (regulations), in a process and database of its own: the page with one regulation, which names none; the package started in the dialog with the fields, what it would do and the way back, a shared subject, the classes without a line and with a kept one, a forgotten subject told in words and a year refused; the page for a teacher without a control and refused to a student; the regulation in the band of a first page, one without a line, a line copied into it and the address; the starting years on the school's board, a class named with its year, its line of another regulation and a class whose regulation has no default line; Coverage with the regulations apart; a starting year corrected, a deletion refused and one confirmed; the dark theme and a phone's width.",
+      "guards": [
+        "exam/client/regulations.js",
+        "exam/client/line-chooser.js",
+        "exam/client/class-curriculum.js",
+        "exam/client/subject.js",
+        "exam/client/curriculum.js",
+        "exam/client/floor.js",
+        "exam/client/frame.js",
+        "exam/client/exam-client.js",
+        "exam/regulations.js",
+        "exam/routes-board.js",
+        "css/exam.css",
+        "i18n/en.json",
+        "test/harness.js",
+        "test/exam-fixtures.js"
+      ],
+      "corpus": []
+    },
     "test/exam-coverage-forecast.test.js": {
       "what": "The coverage forecast without a browser (coverage-forecast), on temporary databases and a corpus of its own: each legal competence of the year covered, still to assess, open without a forecast or not taught any more, one assessed competence enough; what counts as taught and as planned - a lesson plan's lesson, a page entered by hand, a sitting, a homework without results, the winter's rest, a cancelled lesson, a mark not done -; the reason per block and the blocks of later grades; lessons left; two courses of one curriculum as one; a class without a grade, without a line, of another year, an instance without periods; what is open from earlier years and the grades nothing is known of; the classes of a programme as the session sees them with the counts; that reading writes nothing; and how long a full programme takes.",
       "guards": [

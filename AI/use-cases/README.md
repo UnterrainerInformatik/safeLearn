@@ -22,6 +22,8 @@ missing. `Today` was read from the specs and the code on 2027-01-01, with
 |---|---|---|
 | Gesetzliche Kompetenz | GK | legal competence |
 | Kernkompetenz | KK | competence |
+| Verordnung | | regulation (`regulations`), named by its starting years ("Klassen mit Start ab 2028") |
+| Stundentafel | | table of lessons (of a study programme) |
 | Block | | block (of a curriculum) |
 | Lehrplan eines Fachs | | curriculum |
 | Schulart (Informatik, ...) | | study programme |
@@ -53,9 +55,9 @@ All decisions are collected in `gaps.md`.
 
 What exists today (`curriculum-lines`, 2027-01-01):
 
-1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin (AV). To come: one regulation per year a class started in, old and new side by side.
+1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin (AV). A subject holds one or more, each from a starting year on, and a programme one or more tables of lessons (`two-regulations`, 2027-01-02): a class is told those of the year it started in.
 2. **School**: blocks with their grade and semester, prerequisites between blocks, and no KKs. Admin (AV). Beside the standard a subject holds **offered blocks** (`subject-blocks`): blocks every teacher adds for everybody, which nobody teaches until a line or a class takes them.
-3. **Line** ("Vorlage"): per subject, named, owned by one or several teachers, copied freely. It holds where it places a block when that is not where the school does, its KKs, which KKs each block covers, and the ticks on pages and online tests. One line per subject is the default line (set by an admin): the FV's plan is that one. It also holds which offered blocks it takes, and where, and which blocks of the standard it leaves out (`subject-blocks`).
+3. **Line** ("Vorlage"): per subject, named, owned by one or several teachers, copied freely. It holds where it places a block when that is not where the school does, its KKs, which KKs each block covers, and the ticks on pages and online tests. It belongs to one regulation of its subject. One line per subject and regulation is the default line (set by an admin): the FV's plan is that one. It also holds which offered blocks it takes, and where, and which blocks of the standard it leaves out (`subject-blocks`).
 4. **Class**: a class over its years follows a line per subject - the one chosen for it, else the default line. Its first change of its own cuts it loose: it then holds a copy ("eigene Planung seit ..., kopiert von ...") and later changes of the line no longer reach it. The way back to a line says what is lost first. The teacher of the subject in that class.
 
 Below the layers, per subject and grade: lesson plans (several per curriculum,

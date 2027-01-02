@@ -28,7 +28,10 @@
  *
  * Above the competences a curriculum holds legal competences
  * (legal-competences design L1 to L5): the regulation's sentences, a reference
- * only and the school's, whatever the line. A competence belongs to one or to
+ * only and the school's, whatever the line. They belong to one regulation of
+ * the curriculum (`regulations`, two-regulations design 3): named, numbered,
+ * ordered and limited within it, and a line's competences stand under those
+ * of the line's regulation alone. A competence belongs to one or to
  * none, is ordered and labelled by it, and nothing is ticked on a legal
  * competence itself. Removing one leaves its competences and their ticks in
  * place; how far each is covered by assessments is computed (`coverageOf`)
@@ -47,13 +50,14 @@ import { placesOf, refuseClosedLine } from "./class-curriculum.js";
 import { courseScope } from "./course-scope.js";
 import { examKinds } from "./grading.js";
 import { columnTickCount, lineIdOfCourse } from "./lines.js";
+import { hasRegulations, regulationMeant, regulationOf } from "./regulations.js";
 import { coursePlanned, doneEarlier, notDone, plannedKindOf, presentationUnits, testSlidePaths } from "./planned-setup.js";
 
 /** The most competences a grade holds in a line: as many columns of ticks as the grade's page can show. */
 export const competenceLimit = 24;
 const nameMax = 80;
 const descriptionMax = 1000;
-/** The most legal competences a grade of a curriculum holds. */
+/** The most legal competences a grade of a regulation holds. */
 export const legalCompetenceLimit = 24;
 const sourceMax = 300;
 
@@ -119,11 +123,11 @@ function lineOf(db, lineId) {
   return row;
 }
 
-/** A competence as line `lineId` holds it, by the competence's id: its row of `line_competence`, with `id` and `curriculum_id`. One the line does not hold is none here. */
+/** A competence as line `lineId` holds it, by the competence's id: its row of `line_competence`, with `id` and the line's `curriculum_id` and `regulation_id`. One the line does not hold is none here. */
 function heldRow(db, lineId, id) {
   const row =
     Number.isInteger(id) && Number.isInteger(lineId) && hasCompetences(db)
-      ? db.prepare("SELECT h.*, h.competence_id AS id, k.curriculum_id FROM line_competence h JOIN line k ON k.id = h.line_id WHERE h.line_id = ? AND h.competence_id = ?").get(lineId, id)
+      ? db.prepare("SELECT h.*, h.competence_id AS id, k.curriculum_id, k.regulation_id FROM line_competence h JOIN line k ON k.id = h.line_id WHERE h.line_id = ? AND h.competence_id = ?").get(lineId, id)
       : null;
   if (!row) throw new NotFoundError("exam.errors.competences.none");
   refuseClosedLine(db, lineId);
@@ -139,10 +143,10 @@ function legalRow(db, id) {
   return row;
 }
 
-/** The legal competence a competence is given: null for none, or the id of one of the same curriculum (L1). */
-function checkedLegalId(db, curriculumId, value) {
+/** The legal competence a competence of a line of regulation `regulationId` is given: null for none, or the id of one of that regulation (L1). */
+function checkedLegalId(db, regulationId, value) {
   if (value === null) return null;
-  if (!Number.isInteger(value) || !db.prepare("SELECT 1 FROM legal_competence WHERE id = ? AND curriculum_id = ?").get(value, curriculumId)) {
+  if (!Number.isInteger(value) || !db.prepare("SELECT 1 FROM legal_competence WHERE id = ? AND regulation_id = ?").get(value, regulationId)) {
     throw new InvalidInputError("exam.errors.legalCompetences.foreign", { id: String(value) });
   }
   return value;
@@ -150,8 +154,14 @@ function checkedLegalId(db, curriculumId, value) {
 
 // ----------------------------------------------------------------- reading
 
-/** The legal competences' rows in their order: by the grade the regulation names, and within one by their position. */
-const legalRowsOf = (db, curriculumId) => (hasLegalCompetences(db) ? db.prepare("SELECT * FROM legal_competence WHERE curriculum_id = ? ORDER BY grade, position, id").all(curriculumId) : []);
+/** The rows of the legal competences of a regulation in their order: by the grade the regulation names, and within one by their position. */
+const legalRowsOf = (db, regulationId) => db.prepare("SELECT * FROM legal_competence WHERE regulation_id = ? ORDER BY grade, position, id").all(regulationId);
+
+/** The rows of the legal competences line `line` (its row) stands under: those of its regulation, before migration 073 those of its curriculum. */
+function legalRowsOfLine(db, line) {
+  if (hasRegulations(db)) return legalRowsOf(db, line.regulation_id);
+  return hasLegalCompetences(db) ? db.prepare("SELECT * FROM legal_competence WHERE curriculum_id = ? ORDER BY grade, position, id").all(line.curriculum_id) : [];
+}
 
 /**
  * The rows of the competences line `lineId` holds, in the order they are
@@ -176,23 +186,36 @@ const rowsOf = (db, lineId) =>
         )
         .all(lineId);
 
-/** The ids of every line of a curriculum, the classes' copies included. */
-const linesIn = (db, curriculumId) => (hasCompetences(db) ? db.prepare("SELECT id FROM line WHERE curriculum_id = ? ORDER BY id").all(curriculumId).map((row) => row.id) : []);
+/** The ids of every line of a regulation, the classes' copies included. */
+const linesIn = (db, regulationId) => db.prepare("SELECT id FROM line WHERE regulation_id = ? ORDER BY id").all(regulationId).map((row) => row.id);
 
 /**
- * The legal competences of a curriculum in order: `[{ id, number, grade,
+ * The legal competences of regulation `regulationId` of a curriculum in
+ * order, none for null and refused for an id that is no regulation: `[{ id, number, grade,
  * semester, taughtGrade, taughtSemester, name, description, subjectMatter,
  * source }]`. `grade` and `semester` are what the regulation names, `semester`
  * 1, 2 or null for the whole year; `number` is the grade and its place among
- * the legal competences of that grade, as `4.1`, so no other grade moves it.
+ * the legal competences of that grade in the regulation, as `4.1`, so no
+ * other grade and no other regulation moves it.
  * `taughtGrade` and `taughtSemester` are where the school teaches it, both
  * null while that is where the regulation says; with a grade, a semester of
  * null is the whole year. `description` is the regulation's sentence.
  */
-export function legalCompetencesOf(db, curriculumId) {
-  if (curriculumId === null || curriculumId === undefined) return [];
+export function legalCompetencesOf(db, regulationId) {
+  if (regulationId === null || regulationId === undefined) return [];
+  return numbered(legalRowsOf(db, regulationOf(db, regulationId).id));
+}
+
+/** The legal competences line `lineId` is held to, those of its regulation (`legalCompetencesOf`); none for null. */
+export function legalCompetencesOfLine(db, lineId) {
+  const line = Number.isInteger(lineId) ? db.prepare("SELECT * FROM line WHERE id = ?").get(lineId) : null;
+  return line ? numbered(legalRowsOfLine(db, line)) : [];
+}
+
+/** Rows of legal competences in their order as `legalCompetencesOf` tells them, each with its number. */
+function numbered(rows) {
   const places = new Map();
-  return legalRowsOf(db, curriculumId).map((row) => {
+  return rows.map((row) => {
     const place = (places.get(row.grade) ?? 0) + 1;
     places.set(row.grade, place);
     return {
@@ -243,7 +266,7 @@ export function competencesOf(db, curriculumId, lineId = null) {
   if (curriculumId === null || curriculumId === undefined || lineId === null || lineId === undefined || !hasCompetences(db)) return [];
   const line = db.prepare("SELECT * FROM line WHERE id = ? AND curriculum_id = ?").get(lineId, curriculumId);
   if (!line) return [];
-  const numberOf = new Map(legalCompetencesOf(db, curriculumId).map((legal) => [legal.id, legal.number]));
+  const numberOf = new Map(legalCompetencesOfLine(db, lineId).map((legal) => [legal.id, legal.number]));
   const origin =
     line.name === null && line.copied_from !== null
       ? new Map(db.prepare("SELECT competence_id, name, description FROM line_competence WHERE line_id = ?").all(line.copied_from).map((row) => [row.competence_id, row]))
@@ -362,9 +385,9 @@ function writeOrder(db, lineId, ids) {
 /** Rewrites a line's competences' positions in the order they are shown, after anything that changed a group (L2). */
 const regroup = (db, lineId) => writeOrder(db, lineId, rowsOf(db, lineId).map((row) => row.id));
 
-/** The same for every line of a curriculum, after a change of its legal competences. */
-function regroupAll(db, curriculumId) {
-  for (const lineId of linesIn(db, curriculumId)) regroup(db, lineId);
+/** The same for every line of a regulation, after a change of its legal competences. */
+function regroupAll(db, regulationId) {
+  for (const lineId of linesIn(db, regulationId)) regroup(db, lineId);
 }
 
 function writeLegalOrder(db, ids) {
@@ -373,7 +396,7 @@ function writeLegalOrder(db, ids) {
 }
 
 /** Rewrites the legal competences' positions in the order they are shown, after anything that changed a grade. */
-const regroupLegal = (db, curriculumId) => writeLegalOrder(db, legalRowsOf(db, curriculumId).map((row) => row.id));
+const regroupLegal = (db, regulationId) => writeLegalOrder(db, legalRowsOf(db, regulationId).map((row) => row.id));
 
 /** The first grade more than `competenceLimit` of `rows` fall into by `gradeOf`, or null. */
 function fullGrade(rows, gradeOf) {
@@ -395,14 +418,20 @@ function refuseOverLimit(db, lineId) {
 
 /**
  * The same after a change of the legal competences, which moves the
- * competences of every line with it: no line may hold more than the limit in
- * a grade, and no grade the regulation names more legal competences than
- * theirs.
+ * competences of every line of the regulation with it: no line may hold more
+ * than the limit in a grade, and no grade the regulation names more legal
+ * competences than theirs.
  */
-function refuseLimits(db, curriculumId) {
-  for (const lineId of linesIn(db, curriculumId)) refuseOverLimit(db, lineId);
-  const fullLegal = fullGrade(legalRowsOf(db, curriculumId), (row) => row.grade);
+function refuseLimits(db, regulationId) {
+  for (const lineId of linesIn(db, regulationId)) refuseOverLimit(db, lineId);
+  const fullLegal = fullGrade(legalRowsOf(db, regulationId), (row) => row.grade);
   if (fullLegal !== null) throw new ConflictError("exam.errors.legalCompetences.limit", { max: legalCompetenceLimit, grade: fullLegal });
+}
+
+/** Brings a line that was filled as a whole into order, a copy into another regulation (`createLine`): its competences' positions, and the limit of a grade. Inside the caller's transaction. */
+export function settleLine(db, lineId) {
+  regroup(db, lineId);
+  refuseOverLimit(db, lineId);
 }
 
 /** The grade the legal competence `legalId` is taught in, or null for none. */
@@ -459,7 +488,7 @@ function insertCompetence(db, line, { position, name, description, semester, leg
  */
 export function addCompetence(db, lineId, { name, description, semester = 1, legalId = null, grade = null } = {}, by = null) {
   const line = lineOf(db, lineId);
-  const values = { name: checkedName(name), description: checkedDescription(description), semester: checkedSemester(semester), legalId: checkedLegalId(db, line.curriculum_id, legalId) };
+  const values = { name: checkedName(name), description: checkedDescription(description), semester: checkedSemester(semester), legalId: checkedLegalId(db, line.regulation_id, legalId) };
   values.grade = ownGrade(db, values.legalId, checkedGradeOrNone(grade));
   return inTransaction(db, () => {
     refuseTaken(db, lineId, values.name);
@@ -496,7 +525,7 @@ export function updateCompetence(db, lineId, id, { name, description, semester, 
     name: name === undefined ? row.name : checkedName(name),
     description: description === undefined ? row.description : checkedDescription(description),
     semester: semester === undefined ? row.semester : checkedSemester(semester),
-    legalId: legalId === undefined ? row.legal_id : checkedLegalId(db, row.curriculum_id, legalId),
+    legalId: legalId === undefined ? row.legal_id : checkedLegalId(db, row.regulation_id, legalId),
   };
   values.grade = gradeAfter(db, row, values.legalId, grade);
   refuseTaken(db, lineId, values.name, id);
@@ -533,7 +562,7 @@ function changeCompetence(db, row, values, by) {
  */
 export function moveCompetence(db, lineId, id, { legalId, position } = {}) {
   const row = heldRow(db, lineId, id);
-  const target = legalId === undefined ? row.legal_id : checkedLegalId(db, row.curriculum_id, legalId);
+  const target = legalId === undefined ? row.legal_id : checkedLegalId(db, row.regulation_id, legalId);
   const grade = gradeAfter(db, row, target, undefined);
   const group = rowsOf(db, lineId)
     .filter((each) => each.id !== id && each.legal_id === target && (target !== null || each.grade === grade))
@@ -553,8 +582,8 @@ export function moveCompetence(db, lineId, id, { legalId, position } = {}) {
 
 const legalNameKey = "exam.errors.legalCompetences.name";
 
-function refuseLegalTaken(db, curriculumId, name, exceptId = null) {
-  if (legalRowsOf(db, curriculumId).some((row) => row.id !== exceptId && nameKey(row.name) === nameKey(name))) {
+function refuseLegalTaken(db, regulationId, name, exceptId = null) {
+  if (legalRowsOf(db, regulationId).some((row) => row.id !== exceptId && nameKey(row.name) === nameKey(name))) {
     throw new ConflictError("exam.errors.legalCompetences.nameTaken", { name });
   }
 }
@@ -598,13 +627,14 @@ const withTaughtSemester = (input, values) => (input?.taughtGrade !== undefined 
 /** The checked fields of a legal competence, each only when sent; `row` gives what is kept otherwise. */
 const legalValues = (input, row = null) => assigned(withTaughtSemester(input, Object.fromEntries(Object.keys(legalFields).map((field) => [field, legalValue(field, input, row)]))));
 
-function insertLegal(db, curriculumId, position, values, by) {
+/** A new legal competence of `regulation` (`{ id, curriculumId }`). Answers its id. */
+function insertLegal(db, regulation, position, values, by) {
   return Number(
     db
       .prepare(
-        "INSERT INTO legal_competence (curriculum_id, position, name, description, subject_matter, source, grade, semester, taught_grade, taught_semester, written_at, written_by, written_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO legal_competence (curriculum_id, regulation_id, position, name, description, subject_matter, source, grade, semester, taught_grade, taught_semester, written_at, written_by, written_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       )
-      .run(curriculumId, position, values.name, values.description, values.subjectMatter, values.source, values.grade, values.semester, values.taughtGrade, values.taughtSemester, ...stampOf(by)).lastInsertRowid
+      .run(regulation.curriculumId, regulation.id, position, values.name, values.description, values.subjectMatter, values.source, values.grade, values.semester, values.taughtGrade, values.taughtSemester, ...stampOf(by)).lastInsertRowid
   );
 }
 
@@ -621,18 +651,20 @@ function changeLegal(db, row, values, by) {
  * unless `semester` says otherwise: `name`, `description` (the regulation's
  * sentence), `subjectMatter`, `source` and `grade`, the grade the regulation
  * names. `taughtGrade` and `taughtSemester` assign it to where the school
- * teaches it. Answers its id.
+ * teaches it. `regulationId` is the regulation it belongs to, needed where
+ * the curriculum holds several (`regulationMeant`). Answers its id.
  */
-export function addLegalCompetence(db, curriculumId, input = {}, by = null) {
+export function addLegalCompetence(db, curriculumId, { regulationId = null, ...input } = {}, by = null) {
   curriculumExists(db, curriculumId);
+  const regulation = { id: regulationMeant(db, curriculumId, regulationId).id, curriculumId };
   const values = legalValues(input);
   return inTransaction(db, () => {
-    refuseLegalTaken(db, curriculumId, values.name);
-    const id = insertLegal(db, curriculumId, legalRowsOf(db, curriculumId).length, values, by);
-    regroupLegal(db, curriculumId);
+    refuseLegalTaken(db, regulation.id, values.name);
+    const id = insertLegal(db, regulation, legalRowsOf(db, regulation.id).length, values, by);
+    regroupLegal(db, regulation.id);
     // The competences without a legal competence stand last from the first legal competence on.
-    regroupAll(db, curriculumId);
-    refuseLimits(db, curriculumId);
+    regroupAll(db, regulation.id);
+    refuseLimits(db, regulation.id);
     return id;
   });
 }
@@ -647,27 +679,27 @@ export function addLegalCompetence(db, curriculumId, input = {}, by = null) {
 export function updateLegalCompetence(db, id, input = {}, by = null) {
   const row = legalRow(db, id);
   const values = legalValues(input, row);
-  refuseLegalTaken(db, row.curriculum_id, values.name, id);
+  refuseLegalTaken(db, row.regulation_id, values.name, id);
   inTransaction(db, () => {
     changeLegal(db, row, values, by);
-    if (values.grade !== row.grade) db.prepare("UPDATE legal_competence SET position = (SELECT COUNT(*) FROM legal_competence WHERE curriculum_id = ?) WHERE id = ?").run(row.curriculum_id, id);
-    regroupLegal(db, row.curriculum_id);
-    regroupAll(db, row.curriculum_id);
-    refuseLimits(db, row.curriculum_id);
+    if (values.grade !== row.grade) db.prepare("UPDATE legal_competence SET position = (SELECT COUNT(*) FROM legal_competence WHERE regulation_id = ?) WHERE id = ?").run(row.regulation_id, id);
+    regroupLegal(db, row.regulation_id);
+    regroupAll(db, row.regulation_id);
+    refuseLimits(db, row.regulation_id);
   });
 }
 
 /** Moves a legal competence to `position` among those of its grade, counted without it; its competences move with it. */
 export function moveLegalCompetence(db, id, { position } = {}) {
   const row = legalRow(db, id);
-  const ids = legalRowsOf(db, row.curriculum_id).filter((each) => each.grade === row.grade && each.id !== id).map((each) => each.id);
+  const ids = legalRowsOf(db, row.regulation_id).filter((each) => each.grade === row.grade && each.id !== id).map((each) => each.id);
   if (!Number.isInteger(position) || position < 0 || position > ids.length) throw new InvalidInputError("exam.errors.curriculum.position");
   ids.splice(position, 0, id);
   inTransaction(db, () => {
     // Only the order within the grade has to hold here; `regroupLegal` then counts every position anew.
     writeLegalOrder(db, ids);
-    regroupLegal(db, row.curriculum_id);
-    regroupAll(db, row.curriculum_id);
+    regroupLegal(db, row.regulation_id);
+    regroupAll(db, row.regulation_id);
   });
 }
 
@@ -683,8 +715,8 @@ export function removeLegalCompetence(db, id) {
     const competences = db.prepare("SELECT competence_id AS id, name, line_id AS lineId FROM line_competence WHERE legal_id = ? ORDER BY line_id, position, competence_id").all(id).map((each) => ({ ...each }));
     // Its competences keep the grade they were taught in as their own (066).
     db.prepare("DELETE FROM legal_competence WHERE id = ?").run(id);
-    regroupLegal(db, row.curriculum_id);
-    regroupAll(db, row.curriculum_id);
+    regroupLegal(db, row.regulation_id);
+    regroupAll(db, row.regulation_id);
     return { removed: id, name: row.name, competences };
   });
 }
@@ -694,15 +726,15 @@ export function removeLegalCompetence(db, id) {
  * before the removal, `restore()` puts it at its place under its id and links
  * again, in every line, each of its competences that is still held there and
  * has no legal competence, each with the grade of its own it had. Inside the caller's
- * transaction. Answers false when it can no longer come back: its curriculum
+ * transaction. Answers false when it can no longer come back: its regulation
  * is gone, its name taken or its grade full.
  */
 export function keptLegalCompetence(db, id) {
   const row = { ...legalRow(db, id) };
   const competences = db.prepare("SELECT line_id AS lineId, competence_id AS id, grade FROM line_competence WHERE legal_id = ?").all(id).map((each) => ({ ...each }));
   return () => {
-    if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(row.curriculum_id)) return false;
-    const others = legalRowsOf(db, row.curriculum_id);
+    if (!db.prepare("SELECT 1 FROM curriculum_regulation WHERE id = ?").get(row.regulation_id)) return false;
+    const others = legalRowsOf(db, row.regulation_id);
     if (others.filter((each) => each.grade === row.grade).length >= legalCompetenceLimit) return false;
     if (db.prepare("SELECT 1 FROM legal_competence WHERE id = ?").get(id) || others.some((each) => nameKey(each.name) === nameKey(row.name))) return false;
     const columns = Object.keys(row);
@@ -710,25 +742,27 @@ export function keptLegalCompetence(db, id) {
     const ids = others.map((each) => each.id);
     ids.splice(Math.min(row.position, ids.length), 0, id);
     writeLegalOrder(db, ids);
-    regroupLegal(db, row.curriculum_id);
+    regroupLegal(db, row.regulation_id);
     const link = db.prepare("UPDATE line_competence SET legal_id = ?, grade = ? WHERE line_id = ? AND competence_id = ? AND legal_id IS NULL");
     for (const competence of competences) link.run(id, competence.grade, competence.lineId, competence.id);
-    regroupAll(db, row.curriculum_id);
+    regroupAll(db, row.regulation_id);
     return true;
   };
 }
 
 /**
- * Writes a curriculum's legal competences as a whole, in the order sent
- * (`set_legal_competences`, L8): an entry with an `id` changes that one and
+ * Writes the legal competences of one regulation of a curriculum as a whole,
+ * in the order sent (`set_legal_competences`, L8) - that of `regulationId`,
+ * needed where the curriculum holds several (`regulationMeant`) -: an entry with an `id` changes that one and
  * keeps its competences, one without adds one, and one not sent is removed,
  * which leaves its competences and their ticks in place. All or nothing:
  * every refused part is a problem at its field. Answers `{ removed:
  * [{ removed, name, competences }] }`.
  */
-export function setLegalCompetences(db, curriculumId, entries, by = null) {
+export function setLegalCompetences(db, curriculumId, entries, by = null, { regulationId = null } = {}) {
   curriculumExists(db, curriculumId);
-  const known = new Map(legalRowsOf(db, curriculumId).map((row) => [row.id, row]));
+  const regulation = { id: regulationMeant(db, curriculumId, regulationId).id, curriculumId };
+  const known = new Map(legalRowsOf(db, regulation.id).map((row) => [row.id, row]));
   const problems = [];
   if (!Array.isArray(entries)) problems.push(problemAt("legalCompetences", "exam.errors.legalCompetences.list"));
   const names = new Set();
@@ -770,14 +804,14 @@ export function setLegalCompetences(db, curriculumId, entries, by = null) {
     const aside = db.prepare("UPDATE legal_competence SET name = ? WHERE id = ?");
     for (const { id, name } of checked) if (id !== null && known.get(id).name !== name) aside.run(`\u0001${id}`, id);
     const order = checked.map(({ id, ...values }) => {
-      if (id === null) return insertLegal(db, curriculumId, known.size, values, by);
+      if (id === null) return insertLegal(db, regulation, known.size, values, by);
       changeLegal(db, known.get(id), values, by);
       return id;
     });
     writeLegalOrder(db, order);
-    regroupLegal(db, curriculumId);
-    regroupAll(db, curriculumId);
-    refuseLimits(db, curriculumId);
+    regroupLegal(db, regulation.id);
+    regroupAll(db, regulation.id);
+    refuseLimits(db, regulation.id);
     return { removed };
   });
 }
@@ -848,7 +882,6 @@ export function removeCompetence(db, lineId, id) {
  */
 export function setCompetences(db, lineId, entries, by = null) {
   const line = lineOf(db, lineId);
-  const curriculumId = line.curriculum_id;
   const known = new Map(rowsOf(db, lineId).map((row) => [row.id, row]));
   const problems = [];
   if (!Array.isArray(entries)) problems.push(problemAt("competences", "exam.errors.competences.list"));
@@ -872,7 +905,7 @@ export function setCompetences(db, lineId, entries, by = null) {
     let legalKnown = true;
     const legalId = attempt("legalId", () => {
       legalKnown = false;
-      const checkedId = entry?.legalId === undefined ? (known.get(id)?.legal_id ?? null) : checkedLegalId(db, curriculumId, entry.legalId);
+      const checkedId = entry?.legalId === undefined ? (known.get(id)?.legal_id ?? null) : checkedLegalId(db, line.regulation_id, entry.legalId);
       legalKnown = true;
       return checkedId;
     });

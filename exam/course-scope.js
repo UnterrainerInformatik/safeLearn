@@ -22,6 +22,7 @@
 import { cohortOf, gradeOfClass } from "./classes.js";
 import { itemUseOf, placesOf, useIn, usedPlacesOf } from "./class-curriculum.js";
 import { dayOfCourse, effectiveLineId } from "./lines.js";
+import { entryOfClass } from "./regulations.js";
 
 /** Whether the database knows grades yet (migration 066). */
 export function hasGrades(db) {
@@ -37,7 +38,7 @@ const cohortOfCourse = (course) => (course.cohort !== undefined ? course.cohort 
  * course's day (`dayOfCourse`, line-takeover design 6): a course of a school
  * year that has ended reads the line that held at its end.
  */
-const lineOfCourse = (db, course) => (course.lineId !== undefined ? course.lineId : effectiveLineId(db, cohortOfCourse(course), curriculumOf(course), dayOfCourse(course)));
+const lineOfCourse = (db, course) => (course.lineId !== undefined ? course.lineId : effectiveLineId(db, cohortOfCourse(course), curriculumOf(course), dayOfCourse(course), entryOfClass(cohortOfCourse(course), course.year)));
 
 /**
  * The blocks of another grade the class of `course` teaches in the course's

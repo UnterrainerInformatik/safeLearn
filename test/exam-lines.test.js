@@ -44,6 +44,7 @@ import {
   withLineChange,
 } from "../exam/lines.js";
 import { setProgramme } from "../exam/programmes.js";
+import { regulationFor } from "../exam/regulations.js";
 import { parsePeriods } from "../exam/client/periods.js";
 import { defaultLine, enterLessons, enterTeacher, tickItem } from "./exam-fixtures.js";
 
@@ -147,7 +148,7 @@ describe("a curriculum holds lines", () => {
     const made = school();
     assert.deepEqual([linesOf(db, made.id), defaultLineId(db, made.id), effectiveLine(db, made.a.cohort, made.id)], [[], null, null]);
     const id = createLine(db, made.id, { name: "Gunter" }, by("Gunter"));
-    assert.deepEqual(linesOf(db, made.id), [{ id, curriculumId: made.id, name: "Gunter", owners: ["gunter"], default: false, copiedFrom: null }]);
+    assert.deepEqual(linesOf(db, made.id), [{ id, curriculumId: made.id, regulationId: regulationFor(db, made.id).id, name: "Gunter", owners: ["gunter"], default: false, copiedFrom: null }]);
     assert.deepEqual(heldOf(made.id, id), { competences: [], covers: {}, ticks: {}, places: [] });
     // No class follows it until it is chosen or made the default.
     assert.deepEqual([defaultLineId(db, made.id), effectiveLineId(db, made.a.cohort, made.id), followersOf(db, id)], [null, null, []]);
@@ -157,7 +158,7 @@ describe("a curriculum holds lines", () => {
   test("a copy for a new colleague: the places, the competences under their ids, the links and the ticks, owned by its maker; neither changes the other afterwards", () => {
     const made = withStandard();
     const copy = createLine(db, made.id, { name: "Dent", copyOf: made.line }, by("tdent"));
-    assert.deepEqual(getLine(db, copy), { id: copy, curriculumId: made.id, name: "Dent", owners: ["tdent"], default: false, copiedFrom: { id: made.line, name: "Standard" } });
+    assert.deepEqual(getLine(db, copy), { id: copy, curriculumId: made.id, regulationId: regulationFor(db, made.id).id, name: "Dent", owners: ["tdent"], default: false, copiedFrom: { id: made.line, name: "Standard" } });
     const held = heldOf(made.id, made.line);
     assert.deepEqual(held, {
       competences: [[made.competence, "4.1.1", "Kubernetes betreiben"]],

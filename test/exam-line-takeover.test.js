@@ -194,7 +194,7 @@ describe("the step that gives a choice of a line its day (migration 070)", () =>
       ]);
       assert.ok(logged.some((line) => line.includes("070-line-takeover") && line.includes("2 choice(s)")), "the step reports what it carried over");
       // A second copy of the same class in the same curriculum, closed: what a stretch that ended holds.
-      insert("INSERT INTO line (curriculum_id, class_letters, class_entry, cut_at, closed_at) VALUES (?, 'chif', 2023, '2027-01-02T08:00:00.000Z', '2027-01-02T08:00:00.000Z')", wmc);
+      insert("INSERT INTO line (curriculum_id, regulation_id, class_letters, class_entry, cut_at, closed_at) SELECT curriculum_id, id, 'chif', 2023, '2027-01-02T08:00:00.000Z', '2027-01-02T08:00:00.000Z' FROM curriculum_regulation WHERE curriculum_id = ?", wmc);
       // The triggers came along: a line of another class is refused, also for a later day.
       assert.throws(() => old.prepare("INSERT INTO class_line (letters, entry, curriculum_id, from_date, line_id, at) VALUES ('ahif', 2023, ?, '2027-03-01', ?, 'x')").run(wmc, copy), /a line of another curriculum or class/);
       assert.throws(() => old.prepare("INSERT INTO class_line (letters, entry, curriculum_id, from_date, line_id, at) VALUES ('ahif', 2023, ?, 'soon', ?, 'x')").run(wmc, maier), /CHECK/);

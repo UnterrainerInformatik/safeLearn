@@ -58,6 +58,7 @@ import { openVisit, recorded, visitOf } from "../exam/planning-marks.js";
 import { correctHandout } from "../exam/references.js";
 import { createLine, cutLoose, defaultLineId, followLine, setDefaultLine, withLineChange } from "../exam/lines.js";
 import { withCurriculumChange, withoutLegalCompetence } from "../exam/undo.js";
+import { regulationFor } from "../exam/regulations.js";
 import { addQuestions, at, mondays, openPlanned, pages, periods, plannedSchool, pool } from "./planned-fixtures.js";
 
 const everyClass = { all: true, classIds: null };
@@ -837,7 +838,7 @@ describe("legal competences", () => {
 
   test("the regulation's sentence, Lehrstoff, source and semester; numbered by their place; five competences labelled 1.1 to 2.1", () => {
     const made = wmc4();
-    assert.deepEqual(legalCompetencesOf(db, made.curriculum.id), [
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, made.curriculum.id).id), [
       { id: made.l[0], number: "5.1", grade: 5, semester: 1, taughtGrade: null, taughtSemester: null, name: "Verteilte Systeme entwickeln und testen", description: sentence, subjectMatter: "REST, JPA, Docker", source },
       { id: made.l[1], number: "5.2", grade: 5, semester: 2, taughtGrade: null, taughtSemester: null, name: "Sichere mobile Applikationen", description: "", subjectMatter: "", source: "" },
     ]);
@@ -859,7 +860,7 @@ describe("legal competences", () => {
     assert.equal(add({ name: "a", subjectMatter: "x".repeat(1001) }), "exam.errors.legalCompetences.subjectMatter");
     assert.equal(add({ name: "a", source: "x".repeat(301) }), "exam.errors.legalCompetences.source");
     assert.equal(add({ name: "a", semester: 3 }), "exam.errors.competences.semester");
-    assert.equal(legalCompetencesOf(db, curriculum.id).length, 2, "nothing was added");
+    assert.equal(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).length, 2, "nothing was added");
     addLegalCompetence(db, curriculum.id, { grade: 5, name: "Backend und REST entwickeln", source: "x".repeat(300), semester: null });
     for (let index = 3; index < legalCompetenceLimit; index += 1) addLegalCompetence(db, curriculum.id, { grade: 5, name: `L${index}` });
     assert.equal(add({ name: "one more" }), "exam.errors.legalCompetences.limit");
@@ -875,13 +876,13 @@ describe("legal competences", () => {
     assert.equal(keyOf(() => moveCompetence(db, made.line, made.c[0], { legalId: foreign, position: 0 })), "exam.errors.legalCompetences.foreign");
     assert.equal(keyOf(() => updateCompetence(db, made.line, made.c[0], { legalId: made.c[1] })), "exam.errors.legalCompetences.foreign", "a competence's id is no legal competence");
     assert.equal(made.labelOf(made.c[0]), "5.1.1", "it stays where it was");
-    assert.throws(() => db.prepare("UPDATE line_competence SET legal_id = ? WHERE competence_id = ?").run(foreign, made.c[0]), /another curriculum/);
+    assert.throws(() => db.prepare("UPDATE line_competence SET legal_id = ? WHERE competence_id = ?").run(foreign, made.c[0]), /another regulation/);
     const bare = Number(db.prepare("INSERT INTO competence (curriculum_id) VALUES (?)").run(made.curriculum.id).lastInsertRowid);
-    assert.throws(() => db.prepare("INSERT INTO line_competence (line_id, competence_id, position, name, legal_id) VALUES (?, ?, 9, 'y', ?)").run(made.line, bare, foreign), /another curriculum/);
+    assert.throws(() => db.prepare("INSERT INTO line_competence (line_id, competence_id, position, name, legal_id) VALUES (?, ?, 9, 'y', ?)").run(made.line, bare, foreign), /another regulation/);
     db.prepare("DELETE FROM competence WHERE id = ?").run(bare);
     // Legal competence 1 is the first semester's; one of its competences is the second's.
     updateCompetence(db, made.line, made.c[3], { semester: 2 });
-    assert.deepEqual([legalCompetencesOf(db, made.curriculum.id)[0].semester, held(made.curriculum.id)[3].semester], [1, 2]);
+    assert.deepEqual([legalCompetencesOf(db, regulationFor(db, made.curriculum.id).id)[0].semester, held(made.curriculum.id)[3].semester], [1, 2]);
     // A tick names a competence: the id of a legal competence is none.
     assert.equal(keyOf(() => setTick(db, made.line, { path: pages.acid, competenceId: made.l[0], ticked: true })), "exam.errors.competences.foreign");
     assert.deepEqual(problemsOf(() => setTicks(db, made.line, [{ path: pages.acid, competences: [made.l[0]] }])), [["ticks[0].competences", "exam.errors.competences.foreign"]]);
@@ -936,7 +937,7 @@ describe("legal competences", () => {
     positionsAgree(curriculum.id);
 
     moveLegalCompetence(db, l[1], { position: 0 });
-    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.number, each.id]), [["5.1", l[1]], ["5.2", l[0]]]);
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).map((each) => [each.number, each.id]), [["5.1", l[1]], ["5.2", l[0]]]);
     assert.deepEqual(held(curriculum.id).map((each) => [each.label, each.id]), [["5.1.1", c[3]], ["5.1.2", c[4]], ["5.2.1", c[0]], ["5.2.2", c[1]], ["5.2.3", c[2]]]);
     assert.deepEqual(itemOf(made, pages.homework).competences, [c[3], c[0]], "a page's ticks come in the shown order");
     positionsAgree(curriculum.id);
@@ -953,14 +954,14 @@ describe("legal competences", () => {
     const { answer, restore } = withoutLegalCompetence(db, l[0]);
     assert.deepEqual(answer, { removed: l[0], name: "Verteilte Systeme entwickeln und testen", competences: c.slice(0, 4).map((id, index) => ({ lineId: line, id, name: made.labels()[index + 1][1] })) });
     assert.deepEqual(made.labels().map(([label]) => label), ["5.1.1", "5.–.1", "5.–.2", "5.–.3", "5.–.4"]);
-    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.number, each.id]), [["5.1", l[1]]], "the former second is the first");
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).map((each) => [each.number, each.id]), [["5.1", l[1]]], "the former second is the first");
     assert.deepEqual(tickCounts(db, curriculum.id, line), before);
     positionsAgree(curriculum.id);
 
     restore();
-    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => each.id), l);
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).map((each) => each.id), l);
     assert.deepEqual(held(curriculum.id).map((each) => [each.label, each.id]), [["5.1.1", c[0]], ["5.1.2", c[1]], ["5.1.3", c[2]], ["5.1.4", c[3]], ["5.2.1", c[4]]]);
-    assert.deepEqual(legalCompetencesOf(db, curriculum.id)[0].description, sentence);
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, curriculum.id).id)[0].description, sentence);
 
     // One of the four is linked elsewhere before the removal is undone, and one is removed.
     const again = withoutLegalCompetence(db, l[0]);
@@ -999,15 +1000,15 @@ describe("legal competences", () => {
   test("written as a whole: ids keep their competences, a name may be swapped, one left out only unlinks; all or nothing", () => {
     const made = wmc4();
     const { curriculum, c, l, line } = made;
-    const names = legalCompetencesOf(db, curriculum.id).map((each) => each.name);
+    const names = legalCompetencesOf(db, regulationFor(db, curriculum.id).id).map((each) => each.name);
     // Completing the texts keeps every link; a text left out stays.
     assert.deepEqual(setLegalCompetences(db, curriculum.id, [{ id: l[0], name: names[0], subjectMatter: "Lehrstoff 1" }, { id: l[1], name: names[1], source, semester: null }], { username: "t", via: "mcp" }), { removed: [] });
-    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.description, each.subjectMatter, each.source, each.semester]), [[sentence, "Lehrstoff 1", source, 1], ["", "", source, null]]);
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).map((each) => [each.description, each.subjectMatter, each.source, each.semester]), [[sentence, "Lehrstoff 1", source, 1], ["", "", source, null]]);
     assert.deepEqual(made.labels().map(([label]) => label), ["5.1.1", "5.1.2", "5.1.3", "5.1.4", "5.2.1"]);
     assert.equal(db.prepare("SELECT written_via FROM legal_competence WHERE id = ?").get(l[0]).written_via, "mcp");
     // Swapped names and order, and a new one.
     setLegalCompetences(db, curriculum.id, [{ id: l[1], name: names[0] }, { id: l[0], name: names[1] }, { name: "Neu", grade: 5 }]);
-    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.number, each.id, each.name]).slice(0, 2), [["5.1", l[1], names[0]], ["5.2", l[0], names[1]]]);
+    assert.deepEqual(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).map((each) => [each.number, each.id, each.name]).slice(0, 2), [["5.1", l[1], names[0]], ["5.2", l[0], names[1]]]);
     assert.deepEqual(made.labelOf(c[4]), "5.1.1");
     positionsAgree(curriculum.id);
     // Refused as a whole.
@@ -1023,7 +1024,7 @@ describe("legal competences", () => {
       ["legalCompetences[4].name", "exam.errors.legalCompetences.nameTaken"],
     ]);
     assert.deepEqual(problemsOf(() => setLegalCompetences(db, curriculum.id, Array.from({ length: 25 }, (_, index) => ({ name: `n${index}`, grade: 5 })))), [["legalCompetences[24].grade", "exam.errors.legalCompetences.limit"]]);
-    assert.equal(legalCompetencesOf(db, curriculum.id).length, 3, "nothing was stored");
+    assert.equal(legalCompetencesOf(db, regulationFor(db, curriculum.id).id).length, 3, "nothing was stored");
     // One left out: removed, its competences named, none of them gone.
     const { removed } = setLegalCompetences(db, curriculum.id, [{ id: l[1], name: names[0] }]);
     assert.deepEqual(removed.map((each) => [each.removed, each.competences.map((competence) => competence.id)]).sort((a, b) => a[0] - b[0])[0], [l[0], c.slice(0, 4)]);
@@ -1192,7 +1193,7 @@ describe("the migration to 063", () => {
       // Since 068 a competence is its id and its curriculum; what it says stands in the line `Standard`, the default line of its curriculum.
       const lines = rows("SELECT id, curriculum_id, name FROM line ORDER BY id");
       assert.deepEqual(lines.map(({ curriculum_id: curriculumId, name }) => [curriculumId, name]), [[1, "Standard"], [2, "Standard"]], "none for a curriculum without competences");
-      assert.deepEqual(rows("SELECT id, default_line_id FROM curriculum ORDER BY id").map((row) => row.default_line_id), [lines[0].id, lines[1].id, null]);
+      assert.deepEqual(rows("SELECT default_line_id FROM curriculum_regulation ORDER BY curriculum_id").map((row) => row.default_line_id), [lines[0].id, lines[1].id, null]);
       const lineOf = (curriculumId) => lines.find((line) => line.curriculum_id === curriculumId).id;
       assert.deepEqual(rows("SELECT * FROM competence ORDER BY id"), before.competence.map(({ id, curriculum_id: curriculumId }) => ({ id, curriculum_id: curriculumId })), "every id stays");
       assert.deepEqual(
@@ -1216,7 +1217,7 @@ describe("the migration to 063", () => {
       assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
       assert.deepEqual(competencesOf(old, 1, lineOf(1)).map((each) => [each.label, each.id, each.name]), [["4.1.1", 5, "Sichere Apps"], ["4.2.1", 3, "Verteilte Systeme"]]);
       assert.deepEqual(competencesOf(old, 1), [], "the school's standard holds none");
-      assert.deepEqual(legalCompetencesOf(old, 1).map((each) => [each.number, each.name, each.description]), [["4.1", "Sichere Apps", "Satz 1"], ["4.2", "Verteilte Systeme", "Satz 2"]]);
+      assert.deepEqual(legalCompetencesOf(old, regulationFor(old, 1).id).map((each) => [each.number, each.name, each.description]), [["4.1", "Sichere Apps", "Satz 1"], ["4.2", "Verteilte Systeme", "Satz 2"]]);
       // A legal competence that goes by another path leaves its competence, which keeps the grade it was taught in, and the curriculum takes both.
       old.exec("DELETE FROM legal_competence WHERE curriculum_id = 2");
       assert.deepEqual(rows("SELECT competence_id AS id, legal_id, grade FROM line_competence WHERE line_id = " + lineOf(2)), [{ id: 8, legal_id: null, grade: 5 }]);
@@ -1256,7 +1257,7 @@ describe("the migration to 062", () => {
       const rows = (sql) => old.prepare(sql).all().map((row) => ({ ...row }));
       const tables = ["assessment", "manual_entry", "assessment_cover", "result_cover", "result_note", "course_planned"];
       const read = () => Object.fromEntries(tables.map((table) => [table, rows(`SELECT * FROM ${table} ORDER BY 1, 2`)]));
-      const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND name NOT LIKE '%competence%' AND name NOT LIKE 'curriculum_test_slide%' AND name NOT LIKE 'course_done_earlier%' AND name NOT LIKE 'course_not_done%' AND name NOT LIKE 'course_block%' AND name NOT LIKE 'curriculum_block%' AND name NOT LIKE 'forecast_grade%' AND name <> 'forecast' AND name NOT LIKE 'programme%' AND name NOT LIKE 'class_block%' AND name NOT LIKE 'block_need%' AND name <> 'curriculum' AND name NOT LIKE 'line%' AND name NOT LIKE 'class_line%' AND name NOT LIKE 'curriculum_default_line%' AND name NOT LIKE 'curriculum_item%' ORDER BY type, name");
+      const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND name NOT LIKE '%competence%' AND name NOT LIKE 'curriculum_test_slide%' AND name NOT LIKE 'course_done_earlier%' AND name NOT LIKE 'course_not_done%' AND name NOT LIKE 'course_block%' AND name NOT LIKE 'curriculum_block%' AND name NOT LIKE 'forecast_grade%' AND name <> 'forecast' AND name NOT LIKE 'programme%' AND name NOT LIKE 'class_block%' AND name NOT LIKE 'block_need%' AND name <> 'curriculum' AND name NOT LIKE 'line%' AND name NOT LIKE 'class_line%' AND name NOT LIKE 'curriculum_default_line%' AND name NOT LIKE '%regulation%' AND name NOT LIKE 'curriculum_item%' ORDER BY type, name");
       const before = { ...read(), schema: schema() };
       assert.deepEqual(migrate(old, dbPath), { from: 61, to: readMigrations().length });
       const after = read();
