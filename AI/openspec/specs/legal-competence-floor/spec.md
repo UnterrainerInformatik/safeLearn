@@ -46,7 +46,7 @@ Being below the floor SHALL refuse nothing: such a line SHALL still be created, 
 
 ### Requirement: A page per study programme lists what is below the floor
 
-The exam module SHALL have a page for each study programme (`study-programmes`), named **Coverage** (German *Abdeckung*), that lists what is below the floor over all subjects of the programme, in the programme's order. The page SHALL say in one sentence what it checks: that every legal competence has a competence in each line, and that a block the line uses covers one of them. It SHALL carry the bar (`exam-navigation`), SHALL offer the change between the programmes, and SHALL lead to the programme's board (`class-curriculum`).
+The exam module SHALL have a page for each study programme (`study-programmes`), named **Coverage** (German *Abdeckung*), that lists what is below the floor over all subjects of the programme, in the programme's order. The page SHALL say in one sentence what it checks: that every legal competence has a competence in each line, and that a block the line uses covers one of them; and in another that the section of the classes tells what they have been taught and assessed (`coverage-forecast`, "Coverage tells the classes of this school year"). That section SHALL stand between the summary and the subjects under a heading of its own, and nothing of it SHALL count in the summary. The page SHALL carry the bar (`exam-navigation`), SHALL offer the change between the programmes, and SHALL lead to the programme's board (`class-curriculum`).
 
 Each subject SHALL carry the curriculum's name on its colour (`reader-course-colours`), its full name and the number of its legal competences, and below it, in this order:
 
@@ -104,6 +104,11 @@ Each line SHALL lead to the curriculum's first page with that line chosen (`curr
 
 - **WHEN** the page is opened on a screen 390 pixels wide
 - **THEN** the subjects stand below each other and nothing scrolls sideways
+
+#### Scenario: The plan and the classes apart
+
+- **WHEN** nothing is below the floor in `Informatik`, and `4.3` is not taught any more in `WMC` of `4BHIF` (`coverage-forecast`)
+- **THEN** the summary says that nothing is below the floor, and the section of the classes names `4.3`
 
 ### Requirement: Every teacher reads the page
 
