@@ -125,11 +125,12 @@ Per legal competence of the curriculum (`competences`) it SHALL tell:
 - what the line **expects**: the line's competences under that legal competence, each as **assessed** when the class was assessed in that same competence before the day, as **ahead** when the line teaches it in a semester that is not over for the class on the day, and as **open** otherwise;
 - whether the legal competence is **covered** so far: whether any competence under it was assessed for the class before the day.
 
-Competences without a legal competence SHALL be told in a group of their own. Per block it SHALL tell, counting the pages and online tests the compared line uses (`block-page-offers`, "A line takes an offer and leaves a page out"):
+Competences without a legal competence SHALL be told in a group of their own. Per block it SHALL tell, counting the pages and online tests the compared line uses (`block-page-offers`, "A line takes an offer and leaves a page out") without those the class did not do on purpose (`course-not-done`):
 
 - **open**: the blocks the line teaches in a semester that is over for the class on the day, of which the class has not held every page and online test the line uses, with the numbers;
 - **held already**: the blocks the line teaches in a semester that is not over on the day, of which the class has held every page and online test the line uses;
 - **not taught by the line**: the blocks of which the class has held something and which the line does not use (`subject-blocks`).
+- **not done on purpose**: per block the line uses, the pages and online tests the line uses that a course of the class marked as not done, on purpose (`course-not-done`), and that the class has not held, with the school year of that course. They SHALL make no block open and SHALL NOT be told as held.
 
 Held and assessed SHALL be read as the board of a class reads them (`class-curriculum`, "A key date tells what a class has held and assessed"), over all the class's school years. The comparison SHALL be told to the teachers who see the class, and to no student.
 
@@ -147,6 +148,11 @@ Held and assessed SHALL be read as the board of a class reads them (`class-curri
 
 - **WHEN** `4CHIF` held the seven pages of the standard of `Quarkus` under `Standard`, and `Maier`, which teaches `Quarkus` in `4 WS`, takes an eighth page that is an offer there
 - **THEN** `Quarkus` is told as open with `7/8`
+
+#### Scenario: A deepening the class did not do
+
+- **WHEN** `4BHIF` held five of the six pages of `Kubernetes` in 2026/27 and marked `(06) Complex Deployment (PRES)` as not done, and `Gunter`, which teaches `Kubernetes` in `4 SS` and uses all six, is compared for `5BHIF` with 13.09.2027
+- **THEN** `Kubernetes` is not among the open blocks, and `Complex Deployment` of `Kubernetes` is told as not done on purpose in 2026/27
 
 #### Scenario: Other competences under one legal competence
 
