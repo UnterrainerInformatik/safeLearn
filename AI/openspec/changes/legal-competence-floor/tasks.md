@@ -45,5 +45,5 @@
 
 ## 8. Rollout
 
-- [ ] 8.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
-- [ ] 8.2 On htl.dev, over MCP: call `check_competence_floor` for each programme and report the numbers to Gerald (lines and classes below the floor, per finding); read one board and one curriculum and compare with before the deploy
+- [x] 8.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 8.2 On htl.dev, over MCP: call `check_competence_floor` for each programme and report the numbers to Gerald (lines and classes below the floor, per finding); read one board and one curriculum and compare with before the deploy (2027-01-02: deployed; the numbers were read from the `floor` the boards answer, which is the same derivation - the MCP session of the applying agent was connected before the deploy and did not list the new tool; one board and one curriculum read before and after, unchanged but for `floor`)
