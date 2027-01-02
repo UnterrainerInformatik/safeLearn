@@ -181,7 +181,7 @@ The **board** shows every subject of a programme as a row and the ten semesters 
 - **In a lesson log** a page the line does not use stays in its block in the panel, set apart and worded (`offer, not taken`, `left out`), and is not counted; it can still be dragged into a lesson and is then an entry like any other. The panel changes nothing of the choice - that would cut the class loose - and leads to the page of the grade.
 - **Over MCP** the reads tell `offered`, `used` and `reason` (`notTaken`, `left`); `set_line_pages` and `set_class_pages` take and leave a list of pages and online tests of one block, all or nothing; `set_curriculum` takes `offered` per item.
 
-`071-block-page-offers` adds `curriculum_item.offered` and `line_item_use`; it writes and changes no row, so every page counts as it counted before.
+`071-block-page-offers` adds `curriculum_item.offered` and `line_item_use`; it writes and changes no row, so every page counts as it counted before. `072-course-not-done` adds `course_not_done`; it writes no row either.
 
 ### The Lesson Log
 
@@ -205,6 +205,15 @@ With periods configured, every course has a **lesson log** (*Lehrstoff*) for its
 - **Competences.** A competence that a page or online test done earlier carries, and that no graded work, online test or test slide of the curriculum carries that is not done earlier, is **covered earlier** in the course: the gradebook's line counts it apart (`1 competence covered earlier`) and lists it under **Covered earlier, before this school year**, no student misses it, a student's record says **covered earlier**, and its legal competence counts it as assessed and says how many of its competences rest on that. Once a column that is no exam assesses it with a result, the ordinary rules hold again. Nothing is stored for this.
 - **The year.** The marks are fixed in a closed school year, go with the course, are not copied to another course - next year's starts with none - and are cleared when the course is given another curriculum. A corrected path takes the mark along.
 - **Students** see the lesson plan without what is done earlier and no word of the mark; the reader's guide leaves a block done earlier out.
+
+**Not done, on purpose.** Two classes are taught along one line and the slower one leaves a deepening out. "Done earlier" would say that the class had it; leaving the page out for the class (above, "Only what the line uses counts for a course") would cut the class loose from its line. The second box on an unfolded page or online test of the panel, **Not done, on purpose**, marks it for this course alone (`course_not_done`, migration `072-course-not-done`, shaped and guarded as `course_done_earlier`; `PUT /exam/api/courses/:id/plan/not-done`, with Undo). A page carries one of the two marks: ticking one unticks the other, and one Undo puts both back. A block's head has no such box: a block left out changes which competences are covered and is the line's or the class's choice. The item stays in its block, with a dashed edge and the words "not done on purpose".
+
+- **In planning it acts as Done earlier does** (`passedOver` in `exam/planned-setup.js`): it is not counted as not planned yet, the lesson plan that shows through passes it over and the lessons behind it move up, taking over creates no graded work, creating it from the panel is refused with words of its own, and a test slide asks for no test. It can still be dragged into a lesson, where it is an entry like any other.
+- **It does not say that the class had it.** On the class's board and in a takeover's comparison the page counts on neither side of "held" (`heldOf` in `exam/class-board.js`), unless a lesson holds it as held or another year's course did it earlier; the block's sheet and the comparison's list "Not done, on purpose" name it with the school year. No competence is covered earlier through it, and what the course owes stays what the blocks of its line cover: a competence only that page would have assessed stays not assessed.
+- **Refused**: in a closed year, for graded work the course has created already, and for a page the course's line does not use, which counts in no way already.
+- **Students** see the lesson plan without it and no word of the mark.
+
+**An offer the line takes** counts as any page of the standard; the panel names it "Offer" on the item, so the teacher who plans sees which pages are the optional part of a block.
 
 **Moving.** Everything is moved by dragging its handle, and with the keyboard by Alt+Arrow keys:
 

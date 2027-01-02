@@ -35,7 +35,7 @@ and other blocks than the class has followed so far.
 **Today**
 - Striking and adding KKs for the class. For blocks: the class takes an offered block and leaves one of the standard out (`subject-blocks`, UC-T3), which cuts it loose like any change of its own.
 
-- The comparison of a takeover (`line-takeover`), on the sheet of the subject before the change and after it, and over MCP (`compare_class_line`): per GK what the class had and was assessed in against what the line expects (assessed, still to come, open), and the blocks that are open (taught before the day, not held), held already (with the way to mark them as done earlier in the course) and not taught by the line.
+- The comparison of a takeover (`line-takeover`), on the sheet of the subject before the change and after it, and over MCP (`compare_class_line`): per GK what the class had and was assessed in against what the line expects (assessed, still to come, open), and the blocks that are open (taught before the day, not held), held already (with the way to mark them as done earlier in the course) and not taught by the line. Pages the class left out on purpose (`course-not-done`) are listed per block with their school year, "Absichtlich nicht gemacht": they make no block open and are never told as held, so the new teacher sees what the class did not have.
 - A block the new line teaches in a semester that is over stands nowhere on the board and is counted at the row head as open from the takeover; placing it for the class is a change of the class's own.
 
 **Missing**

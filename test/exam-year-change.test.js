@@ -209,6 +209,7 @@ function filledYear(db) {
     db.prepare("INSERT INTO course_planned (course_id, path, state, kind) VALUES (?, 'POS/Test (MTST).md', 'skipped', 'test')").run(course.id);
     // What the course did earlier (course-done-earlier) is fixed with its year, too.
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_done_earlier'").get()) db.prepare("INSERT INTO course_done_earlier (course_id, path, at) VALUES (?, 'POS/Basics (PRES).md', 'x')").run(course.id);
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_not_done'").get()) db.prepare("INSERT INTO course_not_done (course_id, path, at) VALUES (?, 'POS/Advanced (PRES).md', 'x')").run(course.id);
   }
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_entry'").get()) {
     db.prepare("INSERT INTO plan_entry (course_id, date, period, position, text) VALUES (?, '2026-09-14', 2, 0, 'Intro')").run(course.id);

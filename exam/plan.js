@@ -34,7 +34,7 @@ import { homeworkHandoutTitle, projectHandoutTitle, testHandoutTitle, titleMatch
 import { handoutDayOf, taskDates } from "./handout-day.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
 import { coursesChoosing, dueElements, getForecast, hasForecasts, layForecast, lineageOf, plannedAssessments } from "./forecast.js";
-import { coursePlanned, coursePlannedOf, doneEarlier, doneEarlierView, forgetPlanned, gradedHandoutPaths, hasPlanned, isPresentation, plannedFields, plannedKindOf, rememberPlanned, setupRow, slideFields, slideReader, sweepSetups, testLike } from "./planned-setup.js";
+import { coursePlanned, coursePlannedOf, doneEarlierView, forgetPlanned, gradedHandoutPaths, hasPlanned, isPresentation, notDone, notDoneView, passedOver, plannedFields, plannedKindOf, rememberPlanned, setupRow, slideFields, slideReader, sweepSetups, testLike } from "./planned-setup.js";
 import { dueAfterDays, hasDueEntry, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
 import { setProjectPlannedStart } from "./projects.js";
 import { windowOnDatesChanged, windowOnRedate } from "./submission-window.js";
@@ -549,8 +549,8 @@ function forecastLayout(db, course, model, sittings, today) {
     setups: new Set([...done, ...waiting].map((row) => row.setup_id).filter((id) => id !== null)),
     created: done.filter((row) => row.state === "created" && row.lineage !== null).map((row) => row.lineage),
     followed: new Set(following.keys()),
-    // What the course did earlier is not planned again (course-done-earlier D3).
-    earlier: doneEarlier(db, course.id).is,
+    // What the course did earlier is not planned again (course-done-earlier D3), and neither is what it does not do on purpose (`course-not-done`, design 3).
+    earlier: passedOver(db, course.id).is,
     // Graded work is created only from what the course is shown (`curriculum-grades`): an entry of another grade's block shows through as any entry.
     otherBlock: courseScope(db, course).otherBlock,
   });
@@ -743,12 +743,12 @@ function slidesOf(db, course) {
   const online = uses("onlineTests");
   const offline = uses(entryCategory.shorttest) ? "shorttest" : uses(entryCategory.test) ? "test" : null;
   const nameOf = db.prepare("SELECT name FROM test WHERE id = ?");
-  const earlier = doneEarlier(db, course.id).paths;
+  const earlier = passedOver(db, course.id).paths;
   const of = (corpusPath, { held: isHeldNow = false } = {}) => {
     const found = read(corpusPath);
     if (!found) return null;
     const row = tests.get(corpusPath) ?? null;
-    // A test slide done earlier asks for no test here (course-done-earlier D3).
+    // A test slide done earlier asks for no test here (course-done-earlier D3), and neither does one not done on purpose (`course-not-done`).
     const slide = earlier.has(corpusPath) && !row ? { ...found, testRequired: false } : found;
     const test = row ? { id: row.test_id, kind: row.kind, name: nameOf.get(row.test_id)?.name ?? "", href: `/exam/tests/${row.test_id}` } : null;
     const kind = online ? (slide.questions > 0 ? "onlinetest" : null) : slide.testRequired ? offline : null;
@@ -848,6 +848,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     // The pages and online tests of the course's blocks its line does not use (`block-page-offers`): an offer it does not take (`notTaken`), a page of
     // the standard it leaves out (`left`). The panel shows them in their blocks, set apart and named, and counts none of them as not planned yet.
     unusedItems: courseScope(db, course).unusedItems,
+    // The offers of the course's blocks its line takes (`block-page-offers`): they count as any page, and the panel and MCP name them as offers.
+    takenOffers: courseScope(db, course).takenOffers,
     classBoard: programmeOfClass(db, course.className) ? { classId: course.classId, href: `/exam/classes/${course.classId}/curriculum` } : null,
     course: { id: course.id, subject: course.subject, classId: course.classId, className: course.className },
     year: { id: year.id, name: year.name, startsOn: year.startsOn, summerStartsOn: year.summerStartsOn, endsOn: year.endsOn, closed: year.closed },
@@ -959,6 +961,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     deviation: layout ? deviationOf(layout, model, year, today) : null,
     slides: slides.summary,
     doneEarlier: doneEarlierView(db, course),
+    // What the course does not do on purpose (`course-not-done`): planned as what is done earlier, and never told as held or covered.
+    notDone: notDoneView(db, course),
   };
 }
 
@@ -1994,6 +1998,8 @@ export function createFromPanel(db, course, periods, { date, period, position, i
     if (unused?.unusedItem) throw new ConflictError(unused.reason === "left" ? "exam.errors.pageOffers.left" : "exam.errors.pageOffers.notTaken", { page: pageTitle(db, { path: row.path, setupId: row.setup_id ?? null }), title: unused.title });
   }
   const item = { kind, path: row.path, setupId: row.setup_id ?? null, title: row.text, itemId: row.id };
+  // What the course does not do on purpose gives no graded work (`course-not-done`): the mark is taken away first, or the page is placed as an entry like any other.
+  if (notDone(db, course.id).is(item)) throw new ConflictError("exam.errors.notDone.graded", { title: pageTitle(db, item) });
   const place = Number.isInteger(position) ? position : lesson.rows.length;
   const has = coursePlannedOf(db, course.id, item)?.state === "created" || (item.path !== null && gradedHandoutPaths(db, course.id).has(item.path));
   if (has && item.path !== null) {

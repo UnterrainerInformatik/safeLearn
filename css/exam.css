@@ -11312,6 +11312,34 @@ button.sl-exam-quiet-text:focus-visible {
   margin: 0;
 }
 
+/* Not done, on purpose (course-not-done, design 6): this course leaves the
+   page out while its class keeps its line. It stays a brick to drag at its
+   place, set apart as what does not count is - a dashed edge, quiet ink -
+   and is told from a page the line leaves out (a framed tag) and from one
+   done earlier (the clock that runs back) by its own words and sign. */
+.sl-exam-plan .sl-exam-plan-panel-item.is-not-done > .sl-exam-plan-panel-add {
+  flex-wrap: wrap;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.sl-exam-plan-panel-item.is-not-done .sl-exam-plan-panel-label {
+  flex: 1 1 7em;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-plan-panel-add .sl-exam-plan-not-done {
+  margin-inline-start: auto;
+}
+
+/* The two marks of a course on an unfolded item, side by side; one below the
+   other where the panel is too narrow for both. */
+.sl-exam-plan-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-3);
+}
+
 /* Covered earlier in the gradebook's competence views (D6). */
 #markdown-content .sl-exam-covered-earlier-heading {
   display: flex;

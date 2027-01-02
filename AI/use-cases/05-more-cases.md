@@ -34,9 +34,11 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 **Today**
 - One lesson plan is shared by the courses that choose it; each course's lesson log runs at its own pace, and the plan tells how far a class is from it.
 - A class moves a block into another grade on its board; the departure holds in its later years.
+- **Leaving out, for one course** (`course-not-done`, 2027-01-02): in the lesson log's panel the teacher marks a page or an online test as "Absichtlich nicht gemacht", beside "Früher erledigt", with Undo. The class goes on following its line. In planning the page acts as one done earlier (not open, passed over by the lesson plan so the lessons behind it move up, no graded work, no test asked), but nothing says the class had it: on the board and in a takeover's comparison it counts on neither side of "held" and is named, and no KK counts as covered through it. Only pages and online tests, not a block. Over MCP: `set_not_done`.
+- An offer the line takes is named "Angebot" in the panel, so the optional part of a block is visible when planning.
 
 **Missing**
-- **Leaving out, for one course.** A deepening can be an offer in its block, or a line leaves its pages out (`block-page-offers`): then it is not told as not planned for any class on that line. What is still missing is the **course's own mark** "not done, on purpose" beside "done earlier": leaving a page out for the slower class alone is a change of that class's own and cuts it loose from the line, which this use case does not want.
+- ~~Leaving out, for one course~~ Done with `course-not-done` (2027-01-02): see above.
 - The two classes side by side: where each stands in the same line.
 - A block moved into the next year lands on whoever teaches the class then (UC-O1): it should be told as carried over.
 

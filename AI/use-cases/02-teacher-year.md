@@ -49,7 +49,7 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 
 **Missing**
 - ~~A block holds offers, but every page in it counts as planned matter~~ Done with `block-page-offers` (2027-01-02): see above.
-- **A course cannot choose for itself alone** without its class being planned for itself: the choice is the line's (or the class's own copy's). See UC-M3.
+- ~~A course cannot choose for itself alone~~ A course leaves a page or an online test out for itself with the mark "Absichtlich nicht gemacht" in its lesson log (`course-not-done`, 2027-01-02, UC-M3), without its class being planned for itself. Taking an offer stays the line's choice (or the class's own copy's).
 
 ## UC-T5: See what is missing and what still has to be assessed
 
@@ -57,7 +57,8 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 - Curriculum, a grade: pages that are gone, presentations still to assess, GKs whose coverage is derived from the ticks.
 - Board of a class with a key date: per block what was held and what was assessed by that day; per GK a state (held, begun, open, assessed).
 - Gradebook: which KKs each column assesses, and per student the KKs not assessed yet. A course owes the KKs of the blocks its class teaches in its grade, without those the class struck.
-- Lesson log: a warning for a coming lesson that is not prepared; planned graded work that is still missing. "Not planned yet" counts only the pages and online tests the course's line uses (`block-page-offers`): a colleague's offer nobody took and a page the line leaves out are no debt.
+- Lesson log: a warning for a coming lesson that is not prepared; planned graded work that is still missing. "Not planned yet" counts only the pages and online tests the course's line uses (`block-page-offers`): a colleague's offer nobody took and a page the line leaves out are no debt. Neither is a page the course marked as not done on purpose (`course-not-done`); a KK only that page would have assessed stays told as not assessed, on purpose: nothing is struck silently.
+- Board of a class: a page not done on purpose is out of both numbers of "held", and the block's sheet names it with its school year.
 
 **Missing**
 - **No one list.** "What is missing" is told in four places with four meanings (no material, not planned, not held, not assessed). The teacher's question is one: what do I still have to do in this class in this subject.

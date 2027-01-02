@@ -103,6 +103,11 @@ export function unusedOf(db, course) {
  *   an offer it does not take. They count for nothing in the course: not as
  *   not planned yet, not for graded work, not for a test slide. A page the
  *   line uses in one block of the course and not in another is used.
+ * - `takenOffers`: the offers of those blocks the line takes, `[{ blockId,
+ *   path, setupId }]`. They count as any page of the standard does; the
+ *   lesson log names them as offers where they are planned
+ *   (`block-page-offers`, "An offer the line takes is named where it is
+ *   planned").
  * - `holds(item)`: whether a page (`path`) or an online test (`setupId`) is
  *   among what is used. A page counts wherever it stands, as its ticks do.
  * - `otherBlock(item)`: for a page or an online test the curriculum holds
@@ -120,7 +125,7 @@ export function unusedOf(db, course) {
 export function courseScope(db, course) {
   const curriculumId = curriculumOf(course);
   const grade = gradeOf(course);
-  const scope = { curriculumId, grade, whole: grade === null, places: new Map(), blockIds: new Set(), movedIn: new Set(), movedOut: new Set(), unused: new Set(), itemIds: new Set(), paths: new Set(), setupIds: new Set(), movedPaths: new Set(), movedSetupIds: new Set(), unusedItems: [] };
+  const scope = { curriculumId, grade, whole: grade === null, places: new Map(), blockIds: new Set(), movedIn: new Set(), movedOut: new Set(), unused: new Set(), itemIds: new Set(), paths: new Set(), setupIds: new Set(), movedPaths: new Set(), movedSetupIds: new Set(), unusedItems: [], takenOffers: [] };
   const others = { paths: new Map(), setups: new Map() };
   // The pages and online tests of the course's blocks its line does not use, by what they name.
   const notUsed = { paths: new Map(), setups: new Map() };
@@ -172,6 +177,10 @@ export function courseScope(db, course) {
       continue;
     }
     scope.itemIds.add(item.id);
+    if (told?.offered) {
+      const offer = { blockId: item.block_id, path: item.path, setupId: item.path === null ? item.setup_id : null };
+      if (!scope.takenOffers.some((each) => each.blockId === offer.blockId && each.path === offer.path && each.setupId === offer.setupId)) scope.takenOffers.push(offer);
+    }
     if (item.path !== null) {
       scope.paths.add(item.path);
       if (moved) scope.movedPaths.add(item.path);

@@ -434,6 +434,10 @@ describe("the endpoint", () => {
       assert.deepEqual([...undone].sort(), [...destructive].sort());
       for (const name of ["end_sitting", "close_year", "delete_test", "delete_column"]) assert.ok(undone.includes(name), name);
       assert.ok(!undone.includes("set_results") && !undone.includes("get_test"));
+      // What a course does not do on purpose (course-not-done): a tool that changes data, undone by calling it again, and told apart from "done earlier".
+      assert.match(instructions, /Tools that change data in the instance: [^.]*\bset_done_earlier, set_not_done\b/);
+      assert.ok(!undone.includes("set_not_done"));
+      assert.match(instructions, /set_not_done says this course leaves it out on purpose/);
       // Legal competences (legal-competences L8): the tool changes data and destroys no tick, and competences are proposed before they are written.
       const changing = /Tools that change data in the instance: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
       assert.ok(changing.includes("set_legal_competences") && !undone.includes("set_legal_competences"));

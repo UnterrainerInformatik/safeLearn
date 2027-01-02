@@ -457,7 +457,7 @@ describe("what a class had is compared with what a line expects (line-takeover)"
     assert.deepEqual(compared.change, { lineId: s.maier, name: "Maier", date: firstDay, candidate: true });
     assert.deepEqual([names(compared.blocks.open), names(compared.blocks.held), names(compared.blocks.dropped)], [["Podman 0/6", "JPA 0/3"], ["Kubernetes 2/2"], ["Docker 6/6"]]);
     assert.deepEqual([compared.blocks.open[0].label, compared.blocks.held[0].label], ["4 WS", "5 WS"]);
-    assert.deepEqual(compared.counts, { open: 2, held: 1, dropped: 1, legalOpen: 0 });
+    assert.deepEqual(compared.counts, { open: 2, held: 1, dropped: 1, notDone: 0, legalOpen: 0 });
     // The same competences: `Container betreiben` was assessed in May and counts under what `Maier` expects; `Cluster betreiben` is ahead in 5 WS.
     const one = compared.legal.find((each) => each.id === s.legal.one);
     assert.deepEqual(one.had.map((each) => [each.name, each.assessed, each.line]), [["Container betreiben", true, "Standard"], ["Cluster betreiben", false, "Standard"]]);

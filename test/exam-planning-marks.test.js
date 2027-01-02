@@ -249,6 +249,7 @@ describe("every writer", () => {
     "put /api/curricula/:id/test-slide": "a mark of the page beside its kind, no brick's content changes",
     "post /api/courses/:id/plan/entries/:entry/slide-test": "creates a test, no entry is written",
     "put /api/courses/:id/plan/done-earlier": "a mark of the course on the panel's items, no entry is written",
+    "put /api/courses/:id/plan/not-done": "a mark of the course on the panel's items, no entry is written",
     "delete /api/curriculum-items/:id": "goes",
     "post /api/curricula/:id/competences": "a competence keeps its own author, no brick changes",
     "patch /api/competences/:id": "a competence keeps its own author, no brick changes",

@@ -1289,6 +1289,9 @@ class ClassCurriculumView extends ExamElement {
     if (this.klass && !unused) {
       const held = block.held;
       fact(t("exam.board.heldBy"), held.total === 0 ? t("exam.board.nothingToHold") : t("exam.board.heldOf", { done: held.done, total: held.total }), held.state === "open" ? `, ${t("exam.board.stateOpen")}` : null);
+      // What a course of the class left out on purpose (`course-not-done`): out of both numbers above, so a brick that says "gehalten" names here what the class did not have.
+      const notDone = block.notDone ?? [];
+      if (notDone.length > 0) fact(t("exam.board.notDoneBy"), h("span", { "data-not-done": String(notDone.length) }, t("exam.board.notDoneList", { count: notDone.length, names: notDone.map((each) => t("exam.board.notDonePage", { title: each.title, year: each.year })).join(", ") })));
       fact(t("exam.board.assessedBy"), block.assessed === null ? t("exam.board.noCompetences") : t("exam.board.assessedOf", { done: block.assessed.done, total: block.assessed.total }));
     }
     if (block.outside) fact(t("exam.board.tableOfLessons"), t("exam.board.outsideLong", { grade: block.grade }));
@@ -1645,6 +1648,19 @@ class ClassCurriculumView extends ExamElement {
               entries.map((block) => h("li", { "data-compared-block": String(block.id) }, h("strong", {}, block.title), " ", h("span", { class: "sl-exam-quiet" }, `${place(block)} · ${t("exam.takeover.heldOf", { done: block.held.done, total: block.held.total })}`), more(block)))
             ),
           ];
+    // What the class did not do on purpose (`course-not-done`): per block its pages with the school year; they make no block open.
+    const notDoneList = (entries) =>
+      entries.length === 0
+        ? null
+        : [
+            h("h4", {}, `${t("exam.takeover.blocksNotDone")} (${entries.reduce((sum, block) => sum + block.items.length, 0)})`),
+            h("p", { class: "sl-exam-quiet" }, t("exam.takeover.blocksNotDoneHint")),
+            h(
+              "ul",
+              { class: "sl-exam-board-list", "data-compared": "notDone" },
+              entries.map((block) => h("li", { "data-compared-block": String(block.id) }, h("strong", {}, block.title), " ", h("span", { class: "sl-exam-quiet" }, `${place(block)} · `), block.items.map((each) => t("exam.board.notDonePage", { title: each.title, year: each.year })).join(", ")))
+            ),
+          ];
     const stateWord = { assessed: t("exam.takeover.stateAssessed"), ahead: t("exam.takeover.stateAhead"), open: t("exam.takeover.stateOpen") };
     const openOf = (each) => each.expects.filter((competence) => competence.state === "open").length;
     const side = (heading, entries, word) =>
@@ -1674,13 +1690,14 @@ class ClassCurriculumView extends ExamElement {
     // Those with something open first, else in the regulation's order.
     const groups = [...legal.map((each) => ({ name: `${each.number} ${each.name}`, each })), { name: t("exam.legalCompetences.without"), each: { id: null, ...other } }].sort((a, b) => Math.sign(openOf(b.each)) - Math.sign(openOf(a.each)));
     const entries = groups.map(({ name, each }) => group(name, each)).filter(Boolean);
-    const nothing = blocks.open.length + blocks.held.length + blocks.dropped.length === 0;
+    const nothing = blocks.open.length + blocks.held.length + blocks.dropped.length + (blocks.notDone ?? []).length === 0;
     return [
       h("h4", { class: "sl-exam-board-comparison-title" }, change.candidate ? t("exam.takeover.compareCandidate", { line: lineName, date: format.date(change.date) }) : t("exam.takeover.compareLast", { line: lineName, date: format.date(change.date) })),
       nothing ? h("p", { class: "sl-exam-quiet", "data-compared": "nothing" }, t("exam.takeover.blocksNone")) : null,
       list("open", t("exam.takeover.blocksOpen"), t("exam.takeover.blocksOpenHint"), blocks.open),
       list("held", t("exam.takeover.blocksHeld"), t("exam.takeover.blocksHeldHint"), blocks.held, done),
       list("dropped", t("exam.takeover.blocksDropped"), t("exam.takeover.blocksDroppedHint"), blocks.dropped),
+      notDoneList(blocks.notDone ?? []),
       entries.length > 0 ? [h("h4", {}, t("exam.takeover.legalHeading")), h("ul", { class: "sl-exam-board-legal-list sl-exam-board-compared" }, entries)] : null,
     ];
   }

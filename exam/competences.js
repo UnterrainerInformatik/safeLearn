@@ -47,7 +47,7 @@ import { placesOf, refuseClosedLine } from "./class-curriculum.js";
 import { courseScope } from "./course-scope.js";
 import { examKinds } from "./grading.js";
 import { columnTickCount, lineIdOfCourse } from "./lines.js";
-import { coursePlanned, doneEarlier, plannedKindOf, presentationUnits, testSlidePaths } from "./planned-setup.js";
+import { coursePlanned, doneEarlier, notDone, plannedKindOf, presentationUnits, testSlidePaths } from "./planned-setup.js";
 
 /** The most competences a grade holds in a line: as many columns of ticks as the grade's page can show. */
 export const competenceLimit = 24;
@@ -1392,6 +1392,12 @@ export function owed(db, course, competences = competencesOfCourse(db, course), 
  * work, online test or test slide the course is shown (`courseScope`) carries
  * that is not done earlier. Derived from the marks and the ticks of the line
  * the course's class follows; nothing is stored.
+ *
+ * What the course does not do on purpose (`course-not-done`, design 5)
+ * covers nothing: it is not done earlier. And it stands in nobody's way: the
+ * course will not assess through it, so graded work or a test slide on such
+ * a page keeps no competence from counting as covered earlier through
+ * another page, as for a page the line does not use.
  */
 export function coveredEarlier(db, course, competences = competencesOfCourse(db, course), scope = courseScope(db, course)) {
   const marked = doneEarlier(db, course.id);
@@ -1405,10 +1411,12 @@ export function coveredEarlier(db, course, competences = competencesOfCourse(db,
     .filter((item) => scope.holds(item));
   const earlier = new Set();
   const now = new Set();
+  const skipped = notDone(db, course.id);
   for (const item of items) {
     const setup = item.path === null ? ticks.setups.get(item.setupId) : null;
     const carried = item.path !== null ? ticks.pages.get(item.path) ?? [] : [...(setup?.own ?? []), ...(setup?.derived ?? [])];
     if (marked.is(item)) for (const id of carried) earlier.add(id);
+    else if (skipped.is(item)) continue;
     else if (item.path === null || plannedKindOf(item.path) !== null || slides.has(item.path)) for (const id of carried) now.add(id);
   }
   return new Set([...earlier].filter((id) => !now.has(id)));

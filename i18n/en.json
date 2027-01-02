@@ -1108,6 +1108,14 @@
         "notRequired": "This course weighs no online tests, and the presentation is not marked as test required.",
         "noLesson": "No lesson of this course is left in the school year in which the test could be written."
       },
+      "notDone": {
+        "noCurriculum": "This course has no curriculum, so nothing of it can be marked as not done.",
+        "done": "Say whether it is not done on purpose: done is true or false.",
+        "what": "Name pages and online tests (items), at least one and at most 500. A block cannot be marked as not done.",
+        "noItem": "{item} is no page and no online test of the blocks this course works on.",
+        "created": "The graded work of “{title}” exists in this course already. Take it out with “Not in this class” first.",
+        "graded": "“{title}” is marked as not done on purpose in this course, so no graded work is created from it. Take the mark away first, or add the page to a lesson as an entry."
+      },
       "doneEarlier": {
         "noCurriculum": "This course has no curriculum, so nothing of it can be done earlier.",
         "done": "Say whether it is done earlier: done is true or false.",
@@ -3375,6 +3383,15 @@
       "helpPlan": "A clipboard beside a presentation says that it requires a test; one with a cross, that the question pool holds no question for it.",
       "helpLog": "A clipboard beside a presentation says that it requires a test, one with a check that this course has it. Once a presentation is marked as held, its brick offers the test in the next lesson; nothing is created before."
     },
+    "notDone": {
+      "action": "Not done, on purpose",
+      "actionOf": "Not done, on purpose: {label}",
+      "item": "not done on purpose",
+      "marked": "{label} marked as not done on purpose.",
+      "unmarked": "{label} is no longer marked as not done on purpose.",
+      "marksOf": "Marks of {label}",
+      "help": "Three things take a page out of what is open, and each says something else. Done earlier: the class had it before this school year; it counts as held, and its competences as covered. Not done, on purpose: only this course leaves it out - a deepening a class short of time skips; the class keeps following its line, the lesson plan passes the page over and no graded work comes from it, but nothing counts as held or covered. Left out: the line does not use the page at all; that is chosen in the curriculum, for every class on the line. The first two are set here on an unfolded item, and ticking one unticks the other."
+    },
     "doneEarlier": {
       "action": "Done earlier",
       "actionOf": "Done earlier: {label}",
@@ -3570,6 +3587,10 @@
       "backToSchool": "Back to the standard",
       "heldBy": "Held",
       "assessedBy": "Assessed",
+      "notDoneBy": "Not done, on purpose",
+      "notDoneList_one": "{count} page: {names}",
+      "notDoneList_other": "{count} pages: {names}",
+      "notDonePage": "{title} ({year})",
       "nothingToHold": "nothing to hold",
       "heldOf": "{done} of {total}",
       "assessedOf": "{done} of {total} competences",
@@ -3855,6 +3876,8 @@
       "blocksOpenHint": "The line teaches them before this day, and the class has not held all of them.",
       "blocksHeld": "Held already",
       "blocksHeldHint": "The line plans them later, and the class has held all of them already.",
+      "blocksNotDone": "Not done, on purpose",
+      "blocksNotDoneHint": "A course of the class left these pages out on purpose, and the class has not held them. They make no block open.",
       "blocksDropped": "Not in the line",
       "blocksDroppedHint": "The class held some of them, and the line does not teach them.",
       "markDone": "mark as done earlier in the lesson log of {subject}",

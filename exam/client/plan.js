@@ -881,7 +881,7 @@ class PlanView extends ExamElement {
     const { plan } = this;
     const parts = [];
     if (!this.student) {
-      parts.push(pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.slides.helpLog")), h("p", {}, t("exam.doneEarlier.help")), h("p", {}, t("exam.plan.helpKeys")), this.legendHolder(), ...planningFlow()], onShow: () => this.drawLegend() }), this.toolbar());
+      parts.push(pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.slides.helpLog")), h("p", {}, t("exam.doneEarlier.help")), h("p", {}, t("exam.notDone.help")), h("p", {}, t("exam.plan.helpKeys")), this.legendHolder(), ...planningFlow()], onShow: () => this.drawLegend() }), this.toolbar());
     }
     if (!plan.hasPeriods) {
       parts.push(h("p", { class: "sl-exam-empty" }, t("exam.plan.noPeriods")), this.orphansOpen ? this.orphansList() : null);
@@ -2064,11 +2064,12 @@ class PlanView extends ExamElement {
    * The items of `block` no lesson holds yet: those the panel does not tick,
    * no divider (planning-page-insights D8), and nothing the course did
    * earlier - the texts of a block done earlier as a whole included
-   * (course-done-earlier D2).
+   * (course-done-earlier D2) - and nothing it does not do on purpose
+   * (`course-not-done`).
    */
   unplannedIn(block) {
     const whole = this.earlierIn(block).state === "all";
-    return block.items.filter((item) => item.kind !== "divider" && !this.uses.has(item.id) && !this.isEarlier(item) && !(whole && item.kind === "text") && !this.unusedOf(item, block));
+    return block.items.filter((item) => item.kind !== "divider" && !this.uses.has(item.id) && !this.isEarlier(item) && !this.isNotDone(item) && !(whole && item.kind === "text") && !this.unusedOf(item, block));
   }
 
   // ------------------------------------------- what the line does not use (`block-page-offers`)
@@ -2101,6 +2102,23 @@ class PlanView extends ExamElement {
   unusedWords(reason) {
     if (reason === "left") return t("exam.board.leftOut");
     return reason === "offer" ? t("exam.board.offer") : `${t("exam.board.offer")}, ${t("exam.board.notTaken")}`;
+  }
+
+  /**
+   * Whether `item` of `block` is an offer the course's line takes
+   * (`block-page-offers`, "An offer the line takes is named where it is
+   * planned"): read from the lesson log's `takenOffers`, which follow the
+   * line of the course's class. It counts as any page and is named as an
+   * offer in words; a page of the standard is not.
+   */
+  offerTaken(item, block) {
+    if (item.kind !== "page" && item.kind !== "onlinetest") return false;
+    // A lesson plan's page has no lesson log (`plan` is undefined there): no line, so no offer is named.
+    if (!this.offerKeys || this.offersFor !== this.plan) {
+      this.offersFor = this.plan;
+      this.offerKeys = new Set((this.plan?.takenOffers ?? []).map((each) => `${each.blockId}|${unusedKey(each)}`));
+    }
+    return this.offerKeys.has(`${block.id}|${unusedKey(item)}`);
   }
 
   /** The items of the blocks shown that do not count (`unusedOf`). */
@@ -2147,7 +2165,8 @@ class PlanView extends ExamElement {
    * Only what the course's line uses is asked (`block-page-offers`): an offer not taken keeps no block from being done as a whole.
    */
   earlierIn(block) {
-    const items = block.items.filter((item) => (item.kind === "page" || item.kind === "onlinetest") && !this.unusedOf(item, block));
+    // Nor what the course does not do on purpose (`course-not-done`): a block is done earlier as a whole by what is left, and with nothing left it is not.
+    const items = block.items.filter((item) => (item.kind === "page" || item.kind === "onlinetest") && !this.unusedOf(item, block) && !this.isNotDone(item));
     const done = items.filter((item) => this.isEarlier(item)).length;
     return { items, done, state: done === 0 ? "none" : done === items.length ? "all" : "some" };
   }
@@ -2163,6 +2182,29 @@ class PlanView extends ExamElement {
     const box = h("input", { type: "checkbox", "data-focus": focus, "aria-label": t("exam.doneEarlier.actionOf", { label: name }), checked: pressed, indeterminate: some });
     box.addEventListener("change", action);
     return h("label", { class: "sl-exam-earlier-toggle" }, box, h("span", {}, t("exam.doneEarlier.action")));
+  }
+
+  // ------------------------------------------- not done, on purpose (`course-not-done`)
+
+  /** Whether the course does not do the page or online test of `item`, on purpose; never a text or a divider. */
+  isNotDone(item) {
+    const marked = this.plan?.notDone;
+    if (!marked) return false;
+    if (item.kind === "page") return marked.pages.includes(item.path);
+    return item.kind === "onlinetest" && marked.onlineTests.some((each) => each.setupId === item.setupId);
+  }
+
+  /** Marks `item` - a page or an online test - as not done on purpose, or takes the mark away; told with Undo. The server takes "done earlier" away from it in the same step, and one Undo puts both back. */
+  setNotDone({ item, done, label, focusKey }) {
+    const body = { items: [item.kind === "page" ? { path: item.path } : { setupId: item.setupId }], done };
+    return this.change("/plan/not-done", "PUT", body, { focusKey, undoText: done ? t("exam.notDone.marked", { label }) : t("exam.notDone.unmarked", { label }) });
+  }
+
+  /** "Not done, on purpose" as a box beside "Done earlier", its name saying of what. */
+  notDoneToggle({ pressed, name, focus, action }) {
+    const box = h("input", { type: "checkbox", "data-focus": focus, "aria-label": t("exam.notDone.actionOf", { label: name }), checked: pressed });
+    box.addEventListener("change", action);
+    return h("label", { class: "sl-exam-earlier-toggle sl-exam-not-done-toggle" }, box, h("span", {}, t("exam.notDone.action")));
   }
 
   /** What a block's head says of what was done earlier, with the toggle that marks all of it; null where nothing is marked and nothing can be. */
@@ -2457,10 +2499,14 @@ class PlanView extends ExamElement {
     const earlier = this.isEarlier(item) || (item.kind === "text" && this.earlierIn(block).state === "all");
     // Not used by the course's line (`block-page-offers`): set apart and said in words, still a brick to drag.
     const unused = this.unusedOf(item, block);
-    const said = [t("exam.plan.itemUses", { label: name, count }), unused ? this.unusedWords(unused) : null, earlier ? t("exam.doneEarlier.item") : null].filter(Boolean).join(", ");
+    // An offer the line takes (`block-page-offers`): it counts and looks as any page, and says in words that it is the optional part.
+    const offer = !unused && this.offerTaken(item, block);
+    // Not done on purpose in this course (`course-not-done`): in its place, set apart, in words of its own.
+    const notDone = this.isNotDone(item);
+    const said = [t("exam.plan.itemUses", { label: name, count }), unused ? this.unusedWords(unused) : null, offer ? this.unusedWords("offer") : null, earlier ? t("exam.doneEarlier.item") : null, notDone ? t("exam.notDone.item") : null].filter(Boolean).join(", ");
     const li = h(
       "li",
-      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${earlier ? " is-earlier" : ""}${unused ? " is-unused" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id), "data-earlier": earlier ? "true" : null, "data-unused": unused },
+      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${earlier ? " is-earlier" : ""}${unused ? " is-unused" : ""}${notDone ? " is-not-done" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id), "data-earlier": earlier ? "true" : null, "data-unused": unused, "data-not-done": notDone ? "true" : null, "data-offer": offer ? "true" : null },
       h(
         "button",
         {
@@ -2483,7 +2529,9 @@ class PlanView extends ExamElement {
         item.note ? h("span", { class: "sl-exam-plan-panel-note" }, ` – ${item.note}`) : null,
         count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null,
         unused ? h("span", { class: "sl-exam-plan-unused-words" }, this.unusedWords(unused)) : null,
-        earlier ? h("span", { class: "sl-exam-plan-earlier" }, icon("history"), t("exam.doneEarlier.item")) : null
+        offer ? h("span", { class: "sl-exam-plan-unused-words sl-exam-plan-offer-word" }, this.unusedWords("offer")) : null,
+        earlier ? h("span", { class: "sl-exam-plan-earlier" }, icon("history"), t("exam.doneEarlier.item")) : null,
+        notDone ? h("span", { class: "sl-exam-plan-earlier sl-exam-plan-not-done" }, icon("circle-slash"), t("exam.notDone.item")) : null
       ),
       mark,
       open ? this.usesList(item, name, uses, list, label) : null
@@ -2501,13 +2549,21 @@ class PlanView extends ExamElement {
   usesList(item, name, uses, id, label = name) {
     // What the line does not use needs no "Done earlier"; a mark it carries from before can still be taken away.
     const block = this.curriculum.blocks.find((each) => each.items.includes(item));
-    const markable = this.marksEarlier && (item.kind === "page" || item.kind === "onlinetest") && (this.isEarlier(item) || !(block && this.unusedOf(item, block)));
+    const unused = Boolean(block && this.unusedOf(item, block));
+    const markable = this.marksEarlier && (item.kind === "page" || item.kind === "onlinetest") && (this.isEarlier(item) || !unused);
+    // The second mark sits with the first (`course-not-done`, design 6): ticking one unticks the other, which the server does.
+    const skippable = this.marksEarlier && Boolean(this.plan?.notDone) && (item.kind === "page" || item.kind === "onlinetest") && (this.isNotDone(item) || !unused);
     const focus = `panel-earlier-${item.id}`;
+    const skipFocus = `panel-not-done-${item.id}`;
+    const marks = [
+      markable ? this.earlierToggle({ pressed: this.isEarlier(item), name, focus, action: () => this.setEarlier({ items: [item], done: !this.isEarlier(item), label, focusKey: focus }) }) : null,
+      skippable ? this.notDoneToggle({ pressed: this.isNotDone(item), name, focus: skipFocus, action: () => this.setNotDone({ item, done: !this.isNotDone(item), label, focusKey: skipFocus }) }) : null,
+    ].filter(Boolean);
     return h(
       "div",
       { class: "sl-exam-plan-uses", id },
       button({ label: t("exam.plan.addToChosen"), class: "sl-exam-plan-uses-add", "data-focus": `panel-add-${item.id}`, "aria-label": t("exam.plan.addToChosenOf", { label: name }), disabled: item.dead, action: () => this.addItem(item) }),
-      markable ? this.earlierToggle({ pressed: this.isEarlier(item), name, focus, action: () => this.setEarlier({ items: [item], done: !this.isEarlier(item), label, focusKey: focus }) }) : null,
+      marks.length > 0 ? h("div", { class: "sl-exam-plan-marks", role: "group", "aria-label": t("exam.notDone.marksOf", { label: name }) }, marks) : null,
       uses.length === 0
         ? h("p", { class: "sl-exam-quiet sl-exam-plan-uses-none" }, t("exam.plan.notUsedYet"))
         : h(
@@ -2571,6 +2627,8 @@ class PlanView extends ExamElement {
    */
   createsGraded(item) {
     if (!item?.graded) return false;
+    // Nor one the course does not do on purpose (`course-not-done`): taught all the same, it is an entry like any other.
+    if (this.isNotDone(item)) return false;
     const block = this.curriculum.blocks.find((each) => each.items.includes(item));
     return !(block && this.unusedOf(item, block));
   }

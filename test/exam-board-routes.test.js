@@ -411,7 +411,7 @@ describe("a class's line from a day (line-takeover)", () => {
     // The comparison before any change: nothing stored.
     assert.deepEqual((await call("get", `${subject}/comparison`)).json, { change: null });
     const before = await call("get", `${subject}/comparison?line=${maier}&from=2027-03-01`);
-    assert.deepEqual([before.status, before.json.change, Object.keys(before.json.counts)], [200, { lineId: maier, name: "Maier", date: "2027-03-01", candidate: true }, ["open", "held", "dropped", "legalOpen"]]);
+    assert.deepEqual([before.status, before.json.change, Object.keys(before.json.counts)], [200, { lineId: maier, name: "Maier", date: "2027-03-01", candidate: true }, ["open", "held", "dropped", "notDone", "legalOpen"]]);
     assert.deepEqual(before.json.blocks.open.map((block) => block.title), ["Backend", "Kubernetes", "Threads"], "taught before the day and not held");
     assert.equal((await call("get", `${subject}/comparison?line=${maier}&from=2027-03-11`)).error?.key, "exam.errors.takeover.future");
     assert.deepEqual(await history(), [[null, null, "Standard", false]]);

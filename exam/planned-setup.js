@@ -647,17 +647,50 @@ export function forgetPlanned(db, courseId, { path: corpusPath = null, setupId =
   else db.prepare("DELETE FROM course_planned WHERE course_id = ? AND path = ?").run(courseId, corpusPath);
 }
 
-// ------------------------------------------------- what a course did earlier
+// ------------------------------------------------- what a course did earlier, and what it does not do
+//
+// A course carries two marks on the pages and online tests of its curriculum,
+// each in a table of its own (065, 072), and a page carries one of them:
+//
+// - done earlier (`course-done-earlier`): the class had it before this school
+//   year. It counts as held and its competences as covered.
+// - not done, on purpose (`course-not-done`): this course leaves it out while
+//   its class goes on following its line. It counts as neither.
+//
+// In planning both act alike - `passedOver` is what the lesson plan, the test
+// slides and the graded work ask -, so a reader that means "held" or
+// "covered" asks `doneEarlier` alone, and one that misses `notDone` counts
+// nothing for it.
 
 /** Whether the database knows what a course did earlier (065). */
 export function hasDoneEarlier(db) {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'course_done_earlier'").get() !== undefined;
 }
 
+/** Whether the database knows what a course does not do on purpose (072). */
+export function hasNotDone(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'course_not_done'").get() !== undefined;
+}
+
 /** The rows of `course_done_earlier` of a course, every column, by id. */
 export function doneEarlierRows(db, courseId) {
   if (!hasDoneEarlier(db)) return [];
   return db.prepare("SELECT * FROM course_done_earlier WHERE course_id = ? ORDER BY id").all(courseId).map((row) => ({ ...row }));
+}
+
+/** The rows of `course_not_done` of a course, every column, by id. */
+export function notDoneRows(db, courseId) {
+  if (!hasNotDone(db)) return [];
+  return db.prepare("SELECT * FROM course_not_done WHERE course_id = ? ORDER BY id").all(courseId).map((row) => ({ ...row }));
+}
+
+/** The marks of `rows` as every reader asks them: `{ paths, setups, is, any }`. */
+function marksOf(rows) {
+  const paths = new Set(rows.filter((row) => row.path !== null).map((row) => row.path));
+  const setups = new Set(rows.filter((row) => row.setup_id !== null).map((row) => row.setup_id));
+  // A page by its path, whatever settings it has; an online test, which has no path, by its setup.
+  const is = (entry) => ((entry.path ?? entry.dueOf ?? null) !== null ? paths.has(entry.path ?? entry.dueOf) : setups.has(entry.setupId ?? null));
+  return { paths, setups, is, any: rows.length > 0 };
 }
 
 /**
@@ -668,12 +701,22 @@ export function doneEarlierRows(db, courseId) {
  * done earlier.
  */
 export function doneEarlier(db, courseId) {
-  const rows = doneEarlierRows(db, courseId);
-  const paths = new Set(rows.filter((row) => row.path !== null).map((row) => row.path));
-  const setups = new Set(rows.filter((row) => row.setup_id !== null).map((row) => row.setup_id));
-  // A page by its path, whatever settings it has; an online test, which has no path, by its setup.
-  const is = (entry) => ((entry.path ?? entry.dueOf ?? null) !== null ? paths.has(entry.path ?? entry.dueOf) : setups.has(entry.setupId ?? null));
-  return { paths, setups, is, any: rows.length > 0 };
+  return marksOf(doneEarlierRows(db, courseId));
+}
+
+/** What course `courseId` does not do, on purpose (`course-not-done`, design 2): shaped as `doneEarlier`. */
+export function notDone(db, courseId) {
+  return marksOf(notDoneRows(db, courseId));
+}
+
+/**
+ * What course `courseId` passes over in planning (`course-not-done`, design
+ * 3): what it did earlier and what it does not do on purpose, shaped as
+ * `doneEarlier`. Asked by the lesson plan that shows through, the test
+ * slides and the graded work - never by a reader of what is held or covered.
+ */
+export function passedOver(db, courseId) {
+  return marksOf([...doneEarlierRows(db, courseId), ...notDoneRows(db, courseId)]);
 }
 
 /** The pages and online tests of a curriculum, each once: `[{ blockId, path, setupId, title }]` in the curriculum's order. */
@@ -688,14 +731,9 @@ function markableItems(db, curriculumId) {
   return rows.map((row) => (row.path !== null ? { blockId: row.blockId, path: row.path, setupId: null, title: null } : { blockId: row.blockId, path: null, setupId: row.setupId, title: row.title }));
 }
 
-/**
- * What is done earlier in a course as every reader is answered (D9):
- * `{ pages: [path], onlineTests: [{ setupId, title }] }`, those of the
- * course's curriculum in its order, each once.
- */
-export function doneEarlierView(db, course) {
+/** The marks `marked` of a course as every reader is answered: `{ pages: [path], onlineTests: [{ setupId, title }] }`, those of the course's curriculum in its order, each once. */
+function marksView(db, course, marked) {
   const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
-  const marked = doneEarlier(db, course.id);
   if (curriculumId === null || !marked.any) return { pages: [], onlineTests: [] };
   const items = markableItems(db, curriculumId).filter((item) => marked.is(item));
   const once = (list, key) => [...new Map(list.map((item) => [item[key], item])).values()];
@@ -706,13 +744,77 @@ export function doneEarlierView(db, course) {
 }
 
 /**
+ * What is done earlier in a course as every reader is answered (D9):
+ * `{ pages: [path], onlineTests: [{ setupId, title }] }`, those of the
+ * course's curriculum in its order, each once.
+ */
+export function doneEarlierView(db, course) {
+  return marksView(db, course, doneEarlier(db, course.id));
+}
+
+/** What is not done on purpose in a course, answered as `doneEarlierView` answers what is done earlier. */
+export function notDoneView(db, course) {
+  return marksView(db, course, notDone(db, course.id));
+}
+
+/** The items named by `items` (`[{ path }]`, `[{ setupId }]`) among `all`, each refused under `errors` when it is none of them. */
+function namedItems(all, items, errors) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new InvalidInputError(errors.what);
+  return items.map((wanted) => {
+    const found = Number.isInteger(wanted?.setupId) ? all.find((item) => item.setupId === wanted.setupId) : typeof wanted?.path === "string" ? all.find((item) => item.path === wanted.path) : undefined;
+    if (!found) throw new InvalidInputError(errors.noItem, { item: String(wanted?.path ?? wanted?.setupId ?? "") });
+    return found;
+  });
+}
+
+/** A page or an online test as a refusal names it. */
+const markTitle = (item) => item.title ?? parsePageName(path.posix.basename(item.path)).name ?? item.path;
+
+/** Refuses, under `key`, a mark on graded work the course has created already, by its name. */
+function refuseCreated(db, courseId, chosen, key) {
+  const created = coursePlanned(db, courseId).filter((row) => row.state === "created");
+  const handouts = gradedHandoutPaths(db, courseId);
+  for (const item of chosen) {
+    const has = item.setupId !== null ? created.some((row) => row.setup_id === item.setupId) : plannedKindOf(item.path) !== null && (handouts.has(item.path) || created.some((row) => row.path === item.path));
+    if (has) throw new ConflictError(key, { title: markTitle(item) });
+  }
+}
+
+/**
+ * Writes one of the two marks for `chosen`, all or nothing: into `table`
+ * with `done`, out of it without. A page carries one mark (`course-not-done`,
+ * design 1): setting it takes the page out of `other`, in the same savepoint.
+ */
+function writeMarks(db, courseId, chosen, { table, other, done, username, at }) {
+  const insert = db.prepare(`INSERT OR IGNORE INTO ${table} (course_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?)`);
+  const drop = (from, item) =>
+    item.setupId !== null ? db.prepare(`DELETE FROM ${from} WHERE course_id = ? AND setup_id = ?`).run(courseId, item.setupId) : db.prepare(`DELETE FROM ${from} WHERE course_id = ? AND path = ?`).run(courseId, item.path);
+  db.exec("SAVEPOINT course_marks");
+  try {
+    for (const item of chosen) {
+      if (!done) drop(table, item);
+      else {
+        insert.run(courseId, item.path, item.setupId, username, at);
+        if (other) drop(other, item);
+      }
+    }
+    db.exec("RELEASE course_marks");
+  } catch (error) {
+    db.exec("ROLLBACK TO course_marks");
+    db.exec("RELEASE course_marks");
+    throw error;
+  }
+}
+
+/**
  * Marks pages and online tests of the course's curriculum as done earlier, or
  * takes the mark away (D1, D2, D5): `items` as `[{ path }]` and
  * `[{ setupId }]`, or `blockId` for every page and online test the block
  * holds now that the course's line uses (`block-page-offers`). All or nothing. Refused in a closed year, for a course without
  * a curriculum, for what is no page or online test the course is shown
  * (`courseScope`), and - marking - for
- * graded work the course has created already, by its name. Answers
+ * graded work the course has created already, by its name. Marking takes
+ * "not done, on purpose" away from the same page (`course-not-done`). Answers
  * `doneEarlierView`. `by` is who marks, `at` when.
  */
 export function setDoneEarlier(db, course, { blockId, items, done } = {}, { username = null, at = new Date().toISOString() } = {}) {
@@ -729,61 +831,74 @@ export function setDoneEarlier(db, course, { blockId, items, done } = {}, { user
     if (!scope.blockIds.has(blockId)) throw new NotFoundError("exam.errors.doneEarlier.noBlock");
     // Of a block, what the course's line uses (`block-page-offers`): a page it does not use counts for nothing, so it is not marked with the block.
     chosen = all.filter((item) => item.blockId === blockId && scope.holds(item));
-  } else {
-    if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new InvalidInputError("exam.errors.doneEarlier.what");
-    chosen = items.map((wanted) => {
-      const found = Number.isInteger(wanted?.setupId) ? all.find((item) => item.setupId === wanted.setupId) : typeof wanted?.path === "string" ? all.find((item) => item.path === wanted.path) : undefined;
-      if (!found) throw new InvalidInputError("exam.errors.doneEarlier.noItem", { item: String(wanted?.path ?? wanted?.setupId ?? "") });
-      return found;
-    });
-  }
-  if (done) {
-    const created = coursePlanned(db, course.id).filter((row) => row.state === "created");
-    const handouts = gradedHandoutPaths(db, course.id);
-    for (const item of chosen) {
-      const has = item.setupId !== null ? created.some((row) => row.setup_id === item.setupId) : plannedKindOf(item.path) !== null && (handouts.has(item.path) || created.some((row) => row.path === item.path));
-      if (has) throw new ConflictError("exam.errors.doneEarlier.created", { title: item.title ?? parsePageName(path.posix.basename(item.path)).name ?? item.path });
-    }
-  }
-  const insert = db.prepare("INSERT OR IGNORE INTO course_done_earlier (course_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?)");
-  db.exec("SAVEPOINT done_earlier");
-  try {
-    for (const item of chosen) {
-      if (done) insert.run(course.id, item.path, item.setupId, username, at);
-      else if (item.setupId !== null) db.prepare("DELETE FROM course_done_earlier WHERE course_id = ? AND setup_id = ?").run(course.id, item.setupId);
-      else db.prepare("DELETE FROM course_done_earlier WHERE course_id = ? AND path = ?").run(course.id, item.path);
-    }
-    db.exec("RELEASE done_earlier");
-  } catch (error) {
-    db.exec("ROLLBACK TO done_earlier");
-    db.exec("RELEASE done_earlier");
-    throw error;
-  }
+  } else chosen = namedItems(all, items, { what: "exam.errors.doneEarlier.what", noItem: "exam.errors.doneEarlier.noItem" });
+  if (done) refuseCreated(db, course.id, chosen, "exam.errors.doneEarlier.created");
+  writeMarks(db, course.id, chosen, { table: "course_done_earlier", other: hasNotDone(db) ? "course_not_done" : null, done, username, at });
   return doneEarlierView(db, course);
 }
 
 /**
- * Runs a change of what a course did earlier that can be undone: `{ answer,
- * restore }`, `restore` null when nothing changed. Undo puts the marks back
- * as they were, and is refused once they were changed again.
+ * Marks pages and online tests of the course's curriculum as not done, on
+ * purpose, or takes the mark away (`course-not-done`, design 2): `items` as
+ * `[{ path }]` and `[{ setupId }]`; it takes no block. All or nothing.
+ * Refused in a closed year, for a course without a curriculum, for what is no
+ * page or online test the course is shown (`courseScope`), and - marking -
+ * for graded work the course has created already, by its name, and for a
+ * page or an online test the course's line does not use, which counts for
+ * the course in no way already (`block-page-offers`). Marking takes "done
+ * earlier" away from the same page. Answers `notDoneView`. `by` is who
+ * marks, `at` when.
  */
-export function withDoneEarlierChange(db, courseId, change) {
-  const before = doneEarlierRows(db, courseId);
+export function setNotDone(db, course, { items, done } = {}, { username = null, at = new Date().toISOString() } = {}) {
+  if (course.year?.closed) throw new ConflictError("exam.errors.years.closed");
+  const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
+  if (curriculumId === null || !hasNotDone(db)) throw new InvalidInputError("exam.errors.notDone.noCurriculum");
+  if (typeof done !== "boolean") throw new InvalidInputError("exam.errors.notDone.done");
+  const scope = courseScope(db, course);
+  const all = markableItems(db, curriculumId).filter((item) => scope.blockIds.has(item.blockId));
+  const chosen = namedItems(all, items, { what: "exam.errors.notDone.what", noItem: "exam.errors.notDone.noItem" });
+  if (done) {
+    for (const item of chosen) {
+      if (scope.holds(item)) continue;
+      const block = scope.otherBlock(item);
+      throw new ConflictError(block?.reason === "left" ? "exam.errors.pageOffers.left" : "exam.errors.pageOffers.notTaken", { page: markTitle(item), title: block?.title ?? "" });
+    }
+    refuseCreated(db, course.id, chosen, "exam.errors.notDone.created");
+  }
+  writeMarks(db, course.id, chosen, { table: "course_not_done", other: hasDoneEarlier(db) ? "course_done_earlier" : null, done, username, at });
+  return notDoneView(db, course);
+}
+
+/** Both marks of a course, every row, for Undo. */
+const markRows = (db, courseId) => ({ earlier: doneEarlierRows(db, courseId), notDone: notDoneRows(db, courseId) });
+
+/**
+ * Runs a change of a course's marks - what it did earlier and what it does
+ * not do on purpose - that can be undone: `{ answer, restore }`, `restore`
+ * null when nothing changed. Undo puts both marks back as they were, so a
+ * page marked as not done that was done earlier is done earlier again, and
+ * is refused once either was changed again.
+ */
+export function withMarksChange(db, courseId, change) {
+  const before = markRows(db, courseId);
   const answer = change();
-  const after = JSON.stringify(doneEarlierRows(db, courseId));
+  const after = JSON.stringify(markRows(db, courseId));
   if (after === JSON.stringify(before)) return { answer, restore: null };
   return {
     answer,
     restore() {
-      if (JSON.stringify(doneEarlierRows(db, courseId)) !== after) throw new ConflictError("exam.errors.undo.changed");
-      db.exec("SAVEPOINT done_earlier_undo");
+      if (JSON.stringify(markRows(db, courseId)) !== after) throw new ConflictError("exam.errors.undo.changed");
+      db.exec("SAVEPOINT course_marks_undo");
       try {
-        db.prepare("DELETE FROM course_done_earlier WHERE course_id = ?").run(courseId);
-        for (const row of before) db.prepare("INSERT INTO course_done_earlier (id, course_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?, ?)").run(row.id, row.course_id, row.path, row.setup_id, row.by, row.at);
-        db.exec("RELEASE done_earlier_undo");
+        for (const [table, rows] of [["course_done_earlier", before.earlier], ["course_not_done", before.notDone]]) {
+          if (!(table === "course_not_done" ? hasNotDone(db) : hasDoneEarlier(db))) continue;
+          db.prepare(`DELETE FROM ${table} WHERE course_id = ?`).run(courseId);
+          for (const row of rows) db.prepare(`INSERT INTO ${table} (id, course_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?, ?)`).run(row.id, row.course_id, row.path, row.setup_id, row.by, row.at);
+        }
+        db.exec("RELEASE course_marks_undo");
       } catch (error) {
-        db.exec("ROLLBACK TO done_earlier_undo");
-        db.exec("RELEASE done_earlier_undo");
+        db.exec("ROLLBACK TO course_marks_undo");
+        db.exec("RELEASE course_marks_undo");
         throw error;
       }
     },

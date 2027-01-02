@@ -21,7 +21,7 @@
  * see the class, and no student.
  */
 
-import { afterSemester, coursesOfCohort, heldItemsOf, heldUntil, yearsOfCohort } from "./class-board.js";
+import { afterSemester, coursesOfCohort, heldItemsOf, heldOf, heldUntil, yearsOfCohort } from "./class-board.js";
 import { dayBefore, placesOf, semesterLabel } from "./class-curriculum.js";
 import { NotFoundError, viennaToday } from "./classes.js";
 import { carriersOf, competencesOf, legalCompetencesOf } from "./competences.js";
@@ -60,9 +60,15 @@ import { lineRow, stretchesOf } from "./lines.js";
  *   test; `held`, those it teaches in a semester that is not over and that
  *   the class has held wholly; `dropped`, those of which the class held
  *   something and that the line does not use. Each `{ id, title, grade,
- *   semester, label, held: { done, total } }`, the place the line's.
- * - `counts`: `{ open, held, dropped, legalOpen }`, the numbers of the three
- *   lists and of the legal competences with something open.
+ *   semester, label, held: { done, total } }`, the place the line's. Held
+ *   is counted without the pages and online tests the class did not do on
+ *   purpose (`course-not-done`): `notDone` lists them per block the line
+ *   uses, `{ id, title, grade, semester, label, items: [{ path, setupId,
+ *   title, year }] }`, `year` the school year of the course that marked
+ *   them. They make no block open and are not told as held.
+ * - `counts`: `{ open, held, dropped, notDone, legalOpen }`, the numbers of
+ *   the three lists, of the pages not done on purpose and of the legal
+ *   competences with something open.
  */
 export function compareLine(db, cohort, curriculumId, { lineId = null, date = null, heldBy = null, today = viennaToday() } = {}) {
   if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
@@ -118,16 +124,19 @@ export function compareLine(db, cohort, curriculumId, { lineId = null, date = nu
   // The pages and online tests the compared line uses (`block-page-offers`); of a block it does not teach, all of them: whether the class held something of it.
   const items = heldItemsOf(db, curriculumId, targetId);
   const every = heldItemsOf(db, curriculumId, targetId, { every: true });
-  const blocks = { open: [], held: [], dropped: [] };
+  const blocks = { open: [], held: [], dropped: [], notDone: [] };
   for (const place of places.values()) {
-    const list = (place.used ? items : every).get(place.id) ?? [];
-    const done = list.filter((item) => (item.path !== null ? held.paths.has(item.path) : held.setups.has(item.setupId))).length;
-    const told = { id: place.id, title: place.title, grade: place.grade, semester: place.semester, label: semesterLabel(place), held: { done, total: list.length } };
+    // Counted as the board counts (`heldOf`): without what the class did not do on purpose, which makes no block open and is named in a list of its own.
+    const { done, total, notDone } = heldOf(db, (place.used ? items : every).get(place.id) ?? [], held);
+    const told = { id: place.id, title: place.title, grade: place.grade, semester: place.semester, label: semesterLabel(place), held: { done, total } };
     if (!place.used) {
       if (done > 0) blocks.dropped.push(told);
-    } else if (list.length === 0) continue;
-    else if (over(place) && done < list.length) blocks.open.push(told);
-    else if (!over(place) && done === list.length) blocks.held.push(told);
+      continue;
+    }
+    if (notDone.length > 0) blocks.notDone.push({ id: place.id, title: place.title, grade: place.grade, semester: place.semester, label: semesterLabel(place), items: notDone });
+    if (total === 0) continue;
+    if (over(place) && done < total) blocks.open.push(told);
+    else if (!over(place) && done === total) blocks.held.push(told);
   }
   const legalOpen = legal.filter((each) => each.expects.some((competence) => competence.state === "open")).length;
   return {
@@ -135,6 +144,6 @@ export function compareLine(db, cohort, curriculumId, { lineId = null, date = nu
     legal,
     other,
     blocks,
-    counts: { open: blocks.open.length, held: blocks.held.length, dropped: blocks.dropped.length, legalOpen },
+    counts: { open: blocks.open.length, held: blocks.held.length, dropped: blocks.dropped.length, notDone: blocks.notDone.reduce((sum, block) => sum + block.items.length, 0), legalOpen },
   };
 }

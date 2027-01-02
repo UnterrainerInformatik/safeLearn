@@ -21,14 +21,15 @@ import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 
 import { applicationUrl, click, eventually, keepEvidenceOnFailure, openPage, reauthenticate, setPreferences, sharedSession, shutdown, undoAndWait, useExamModule } from "./harness.js";
-import { setBlockNeeds, setLineBlock, setLineBlockUse } from "../exam/class-curriculum.js";
-import { createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
+import { setBlockNeeds, setLineBlock, setLineBlockUse, setLineItemUse } from "../exam/class-curriculum.js";
+import { createClass, createCourse, createYear, getCourse, setCurrentYear, updateCourse } from "../exam/classes.js";
 import { addCompetence, addLegalCompetence } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
 import { parsePeriods } from "../exam/client/periods.js";
 import { createColumn, deleteColumn, setResult } from "../exam/gradebook.js";
 import { createLine } from "../exam/lines.js";
+import { setNotDone } from "../exam/planned-setup.js";
 import { setProgramme } from "../exam/programmes.js";
 import { scanFiles } from "../obsidian.js";
 import { defaultLine, enterLessons, enterTeacher, tickItem } from "./exam-fixtures.js";
@@ -1125,6 +1126,130 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     } finally {
       inDatabase((db) => {
         db.prepare(`DELETE FROM line_item_use WHERE block_id = ?`).run(block);
+        db.prepare(`DELETE FROM curriculum_item WHERE block_id = ? AND id NOT IN (${itemsBefore.join(",") || 0})`).run(block);
+      });
+    }
+  });
+
+  test("not done on purpose: beside Done earlier on an unfolded item, by keyboard, in words and with Undo, one mark at a time and none on a block's head; an offer the line takes says so; the brick says held and its sheet names the page; the comparison lists it (course-not-done, block-page-offers)", async () => {
+    const page = teacher.page;
+    const { wmc, klass, mine, standard } = made;
+    const block = wmc.blocks.Architecture;
+    const offer = `${folder}/(03) Panache (TECH).md`;
+    const second = `${folder}/(04) Graded (PRES).md`;
+    const inDatabase = (work) => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        return work(db);
+      } finally {
+        db.close();
+      }
+    };
+    const itemsBefore = inDatabase((db) => db.prepare("SELECT id FROM curriculum_item WHERE block_id = ?").all(block).map((row) => row.id));
+    // Architecture: the page the class held, a second page of the standard, and an offer that the class's line takes.
+    const ids = inDatabase((db) => {
+      addItems(db, block, { items: [{ kind: "page", path: second }] });
+      const after = addItems(db, block, { items: [{ kind: "page", path: offer }], offered: true });
+      setLineItemUse(db, standard, block, [{ path: offer }], true, { username: "board-colleague" });
+      const items = after.blocks.find((each) => each.id === block).items;
+      return { second: items.find((item) => item.path === second).id, offer: items.find((item) => item.path === offer).id };
+    });
+    const plan = async () => (await api(teacher, `/courses/${klass.courseId}/plan`)).json;
+    const marks = async () => {
+      const read = await plan();
+      return [read.notDone.pages, read.doneEarlier.pages];
+    };
+    const ofBlock = async () => (await api(teacher, `/classes/${klass.id}/curriculum`)).json.subjects.find((subject) => subject.curriculumId === wmc.id).blocks.find((each) => each.id === block);
+    const panelBlock = `.sl-exam-plan-panel-block[data-block="${block}"]`;
+    const panelItem = (id) => `.sl-exam-plan-panel-item[data-panel-item="${id}"]`;
+    const unplanned = () => page.$eval(`${panelBlock} .sl-exam-plan-unplanned-in`, (element) => Number.parseInt(element.innerText, 10)).catch(() => 0);
+    const notice = () => page.$$eval(".sl-exam-undo-notice .sl-exam-undo-text", (texts) => texts.map((text) => text.innerText.trim()).join(" | "));
+    const year = yearOf(start).name;
+    const before = page.viewport();
+    try {
+      // An offer the line takes: named where it is planned, and counted as any page; a page of the standard says nothing.
+      await openPage(page, `/exam/courses/${klass.courseId}/plan`, `${panelBlock} ${panelItem(ids.offer)}`);
+      assert.deepEqual((await plan()).takenOffers, [{ blockId: block, path: offer, setupId: null }]);
+      const told = await page.$$eval(`${panelBlock} .sl-exam-plan-panel-item`, (list) => list.map((each) => [each.dataset.offer ?? null, each.dataset.unused ?? null, each.querySelector(".sl-exam-plan-offer-word")?.innerText.trim() ?? null]));
+      assert.deepEqual(told, [[null, null, null], [null, null, null], ["true", null, "Offer"]]);
+      assert.match(await page.$eval(`${panelItem(ids.offer)} .sl-exam-plan-panel-add`, (button) => button.getAttribute("aria-label")), /, Offer$/);
+      assert.doesNotMatch(await page.$eval(`${panelItem(ids.second)} .sl-exam-plan-panel-add`, (button) => button.getAttribute("aria-label")), /Offer/);
+      const open = await unplanned();
+      assert.ok(open >= 2, "the second page and the offer are not planned yet");
+
+      // Unfolded: the two marks side by side, each with a name that names the page; none on the block's head.
+      await click(page, `[data-focus="panel-item-${ids.second}"]`);
+      const skip = `[data-focus="panel-not-done-${ids.second}"]`;
+      const earlier = `[data-focus="panel-earlier-${ids.second}"]`;
+      await page.waitForSelector(skip, { timeout: 10000 });
+      assert.deepEqual(await page.$eval(`${panelItem(ids.second)} .sl-exam-plan-marks`, (group) => [group.getAttribute("role"), [...group.querySelectorAll("label")].map((label) => label.innerText.trim())]), ["group", ["Done earlier", "Not done, on purpose"]]);
+      assert.match(await page.$eval(skip, (box) => `${box.checked} ${box.getAttribute("aria-label")}`), /^false Not done, on purpose: .*Graded/);
+      assert.equal(await page.$(`${panelBlock} .sl-exam-plan-panel-block-head .sl-exam-not-done-toggle`), null);
+
+      // By keyboard: marked, said in words, announced with Undo, the focus still on the box.
+      await page.focus(skip);
+      await page.keyboard.press("Space");
+      assert.match(await eventually(notice, (text) => /not done/.test(text)), /Graded marked as not done on purpose\./);
+      await page.waitForFunction((selector) => document.querySelector(selector)?.checked === true, { timeout: 10000 }, skip);
+      assert.deepEqual(await marks(), [[second], []]);
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `panel-not-done-${ids.second}`);
+      const drawn = await page.$eval(panelItem(ids.second), (item) => ({ notDone: item.dataset.notDone, words: item.querySelector(".sl-exam-plan-not-done")?.innerText.trim(), icon: Boolean(item.querySelector(".sl-exam-plan-not-done svg")), name: item.querySelector(".sl-exam-plan-panel-add").getAttribute("aria-label"), border: getComputedStyle(item.querySelector(".sl-exam-plan-panel-add")).borderTopStyle }));
+      assert.deepEqual([drawn.notDone, drawn.words, drawn.icon, drawn.border], ["true", "not done on purpose", true, "dashed"]);
+      assert.match(drawn.name, /, not done on purpose$/);
+      assert.equal(await unplanned(), open - 1, "it no longer counts as not planned yet");
+      await shot(page, "not-done-panel");
+
+      // One mark at a time: done earlier takes it away, and one Undo puts both back.
+      await click(page, earlier);
+      await page.waitForFunction((a, b) => document.querySelector(a)?.checked === true && document.querySelector(b)?.checked === false, { timeout: 10000 }, earlier, skip);
+      assert.deepEqual(await marks(), [[], [second]]);
+      assert.equal(await page.$eval(`${panelItem(ids.second)} .sl-exam-plan-earlier:not(.sl-exam-plan-not-done)`, (words) => words.innerText.trim()), "done earlier");
+      await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      assert.deepEqual(await eventually(marks, ([notDone]) => notDone.length === 1), [[second], []]);
+
+      // A phone's width and the dark scheme: the two boxes and the words stay inside the panel.
+      await page.setViewport({ width: 390, height: 800 });
+      await openPage(page, `/exam/courses/${klass.courseId}/plan`, ".sl-exam-plan");
+      if (await page.$eval(".sl-exam-plan-panel-toggle", (toggle) => toggle.getAttribute("aria-expanded")).catch(() => "true") === "false") await click(page, ".sl-exam-plan-panel-toggle");
+      await page.waitForSelector(`[data-focus="panel-item-${ids.second}"]`, { timeout: 10000, visible: true });
+      await click(page, `[data-focus="panel-item-${ids.second}"]`);
+      await page.waitForSelector(skip, { timeout: 10000 });
+      const fits = await page.$eval(panelItem(ids.second), (item) => {
+        const panel = item.closest(".sl-exam-plan-panel").getBoundingClientRect();
+        return [...item.querySelectorAll(".sl-exam-plan-marks label, .sl-exam-plan-not-done")].every((each) => each.getBoundingClientRect().right <= panel.right + 1 && each.getBoundingClientRect().left >= panel.left - 1);
+      });
+      assert.equal(fits, true, "nothing of the marks leaves the panel at 390 px");
+      assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, "the page is no wider than the screen");
+      await shot(page, "not-done-panel-phone");
+      await page.setViewport(before);
+
+      // The board: the line gives the offer back; the class held the first page and does not do the second - the brick says held, the sheet names the page.
+      inDatabase((db) => setLineItemUse(db, standard, block, [{ path: offer }], false, { username: "board-colleague" }));
+      const found = await ofBlock();
+      assert.deepEqual([found.held, found.notDone], [{ done: 1, total: 1, state: "all" }, [{ path: second, setupId: null, title: "Graded", year }]]);
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?block=${block}`, ".sl-exam-board-sheet [data-not-done]");
+      assert.match(await page.$eval(brick(block), (element) => element.innerText), /held/i);
+      assert.equal(await page.$eval(".sl-exam-board-sheet [data-not-done]", (words) => words.innerText.trim()), `1 page: Graded (${year})`);
+      assert.match(await sheetText(page), /Held\s*1 of 1[^]*Not done, on purpose\s*1 page: Graded/);
+      await shot(page, "not-done-sheet");
+
+      // The comparison of a takeover: last year's course left the page of Kubernetes out, so Kubernetes is not open and the page is listed.
+      inDatabase((db) => {
+        const last = db.prepare("SELECT c.id FROM course c JOIN class k ON k.id = c.class_id WHERE k.name = '4xhbt' COLLATE NOCASE").get().id;
+        setNotDone(db, getCourse(db, last), { items: [{ path: pages.queries }], done: true }, { username: "board-colleague" });
+      });
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, '[data-focus="follow-do"]');
+      await page.select('[data-focus="follow-line"]', String(mine));
+      await page.waitForSelector('[data-comparison="candidate"] [data-compared="notDone"]', { timeout: 10000 });
+      const compared = await page.$eval('[data-comparison="candidate"]', (box) => box.innerText.replace(/\s+/g, " "));
+      assert.match(compared, new RegExp(`Not done, on purpose \\(2\\)[^]*Kubernetes 4 SS · Queries \\(${yearOf(start - 1).name}\\) Architecture 5 WS · Graded \\(${year}\\)`));
+      assert.doesNotMatch(compared, /Open \(\d+\)/, "it makes no block open");
+      await shot(page, "not-done-compared");
+    } finally {
+      await page.setViewport(before).catch(() => {});
+      inDatabase((db) => {
+        db.exec("DELETE FROM course_not_done; DELETE FROM course_done_earlier");
+        db.prepare("DELETE FROM line_item_use WHERE block_id = ?").run(block);
         db.prepare(`DELETE FROM curriculum_item WHERE block_id = ? AND id NOT IN (${itemsBefore.join(",") || 0})`).run(block);
       });
     }

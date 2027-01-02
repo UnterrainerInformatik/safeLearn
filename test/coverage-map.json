@@ -1707,6 +1707,22 @@
         "exam/references.js"
       ],
       "corpus": []
+    },
+    "test/exam-not-done.test.js": {
+      "what": "What a course does not do on purpose without a browser (course-not-done), on temporary databases and a temporary corpus: migration 072 on a fixture at schema 71 - no row written, what is held and done earlier answered as before - and its triggers; the mark set for one course by its author while the class keeps following its line, one mark per page with one Undo over both, the refusals (graded work created already, a page the line does not use, no block), a closed year, another curriculum, a corrected path, the route with its rights; the lesson plan passing it over in the class that marked and not in the other, no graded work on taking over and from the panel, no test asked of a slide, the students' plan without it; the board's held filling and the comparison of a takeover counting it on neither side and naming it, held all the same; nothing covered earlier through it; the offers a line takes told to the lesson log.",
+      "guards": [
+        "exam/migrations/072-course-not-done.sql",
+        "exam/planned-setup.js",
+        "exam/plan.js",
+        "exam/forecast.js",
+        "exam/class-board.js",
+        "exam/takeover.js",
+        "exam/competences.js",
+        "exam/course-scope.js",
+        "exam/references.js",
+        "exam/routes-plan.js"
+      ],
+      "corpus": []
     }
   }
 }

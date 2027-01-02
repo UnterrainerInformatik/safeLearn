@@ -1661,6 +1661,48 @@ describe("the planning tools (mcp-planning-tools)", () => {
     }
   });
 
+  test("not done on purpose (course-not-done): set_not_done marks and unmarks pages for one course by its author, takes done earlier away and answers both; get_lesson_log lists it apart and names the offers; refused for a block, a page the line does not use and a student (a closed year: `exam-not-done.test.js`)", async () => {
+    const written = await frame("set_curriculum", { name: "WMC 4 not done", blocks: [{ grade: 4, semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries }, { kind: "page", path: pages.graphql }, { kind: "page", path: pages.compose, offered: true }] }] });
+    const before = (await call("get_course", { courseId: course.id })).curriculumId ?? null;
+    await call("update_course", { courseId: course.id, curriculumId: written.id });
+    const log = () => call("get_lesson_log", { courseId: course.id, from: "2026-09-14", to: "2026-09-20" });
+    try {
+      const [jpa] = (await call("get_curriculum", { curriculumId: written.id })).blocks;
+      const read = await log();
+      assert.deepEqual([read.notDone, read.takenOffers, read.unusedItems.map((item) => [item.path, item.offered, item.used])], [{ pages: [], onlineTests: [] }, [], [[pages.compose, true, false]]]);
+      await call("set_done_earlier", { courseId: course.id, items: [{ path: pages.graphql }], done: true });
+      // Marking: the page is not done, no longer done earlier, and the answer lists both.
+      assert.deepEqual(await call("set_not_done", { courseId: course.id, items: [{ path: pages.graphql }], done: true }), { notDone: { pages: [pages.graphql], onlineTests: [] }, doneEarlier: { pages: [], onlineTests: [] } });
+      assert.equal(db.prepare("SELECT by FROM course_not_done WHERE course_id = ?").get(course.id).by, "tdent", "recorded with its author");
+      const after = await log();
+      assert.deepEqual([after.notDone.pages, after.doneEarlier.pages], [[pages.graphql], []]);
+      // The other way round, and unmarking.
+      assert.deepEqual((await call("set_done_earlier", { courseId: course.id, items: [{ path: pages.graphql }], done: true })).doneEarlier.pages, [pages.graphql]);
+      assert.deepEqual((await log()).notDone.pages, []);
+      await call("set_not_done", { courseId: course.id, items: [{ path: pages.queries }], done: true });
+      assert.deepEqual((await call("set_not_done", { courseId: course.id, items: [{ path: pages.queries }], done: false })).notDone.pages, []);
+      // Refused, and nothing stored: a block, what the curriculum does not hold, a page the line does not use - named with the reason.
+      for (const args of [{ blockId: jpa.id, done: true }, { items: [], done: true }, { items: [{ path: "WMC 4/API/(07) Gone (PRES).md" }], done: true }, { items: [{ path: pages.queries }] }]) {
+        assert.ok([400, 404].includes((await refusal(call("set_not_done", { courseId: course.id, ...args }))).status), JSON.stringify(args));
+      }
+      const unused = await refusal(call("set_not_done", { courseId: course.id, items: [{ path: pages.queries }, { path: pages.compose }], done: true }));
+      assert.equal(unused.status, 409);
+      assert.match(unused.message, /Compose.*offer.*does not take/i);
+      assert.equal((await refusal(call("set_not_done", { courseId: course.id, items: [{ path: pages.queries }], done: true }, student))).status, 403);
+      assert.deepEqual((await log()).notDone.pages, [], "nothing of a refused call is stored");
+      // Listed among the tools that change data, and not among those that cannot be undone.
+      const found = examTools(db, { periods }).find((tool) => tool.name === "set_not_done");
+      assert.deepEqual([found.annotations.readOnlyHint, found.annotations.destructiveHint], [false, false]);
+      assert.match(found.description, /set_done_earlier/);
+      assert.match(found.description, /set_class_pages/);
+      assert.match(found.description, /takes "done earlier" away/);
+      assert.match(examTools(db, { periods }).find((tool) => tool.name === "set_done_earlier").description, /takes "not done, on purpose" \(set_not_done\) away/);
+    } finally {
+      await call("update_course", { courseId: course.id, curriculumId: before });
+      await frame("delete_curriculum", { curriculumId: written.id });
+    }
+  });
+
   test("choosing the curriculum; get_course carries it, the info page and the next lesson", async () => {
     const [curriculum] = (await call("list_curricula")).curricula;
     await call("update_course", { courseId: course.id, curriculumId: curriculum.id, infoPage: pages.queries });
@@ -2770,7 +2812,7 @@ describe("lines over MCP (curriculum-lines)", () => {
     // Compared first: for a line and a day, before any change; a class with one stretch had no change.
     assert.deepEqual(await call("compare_class_line", { classId, curriculumId }), { change: null });
     const compared = await call("compare_class_line", { classId, curriculumId, lineId: maier.id, from: today });
-    assert.deepEqual([compared.change, Object.keys(compared.blocks), Object.keys(compared.counts)], [{ lineId: maier.id, name: "Maier", date: today, candidate: true }, ["open", "held", "dropped"], ["open", "held", "dropped", "legalOpen"]]);
+    assert.deepEqual([compared.change, Object.keys(compared.blocks), Object.keys(compared.counts)], [{ lineId: maier.id, name: "Maier", date: today, candidate: true }, ["open", "held", "dropped", "notDone"], ["open", "held", "dropped", "notDone", "legalOpen"]]);
     assert.ok(compared.legal.every((each) => Array.isArray(each.had) && Array.isArray(each.expects) && typeof each.covered === "boolean"));
     assert.deepEqual((await history()).map((each) => [each.from, each.until, each.name, each.ended]), [[null, null, "Standard", false]], "nothing has changed");
     assert.equal(await status(call("compare_class_line", { classId, curriculumId, lineId: maier.id, from: tomorrow })), 400, "a day a change would not accept");
@@ -2783,7 +2825,7 @@ describe("lines over MCP (curriculum-lines)", () => {
     // Changed from a day on: no `confirm`, two stretches, and the counts of the comparison.
     const changed = await call("set_class_line", { classId, curriculumId, lineId: maier.id, from: today });
     const two = [[null, yesterday, "Standard", true], [today, null, "Maier", false]];
-    assert.deepEqual([changed.followed, changed.from, changed.line.name, changed.stretches.map((each) => [each.from, each.until, each.name, each.ended]), Object.keys(changed.counts)], [true, today, "Maier", two, ["open", "held", "dropped", "legalOpen"]]);
+    assert.deepEqual([changed.followed, changed.from, changed.line.name, changed.stretches.map((each) => [each.from, each.until, each.name, each.ended]), Object.keys(changed.counts)], [true, today, "Maier", two, ["open", "held", "dropped", "notDone", "legalOpen"]]);
     assert.deepEqual((await history()).map((each) => [each.from, each.until, each.name, each.ended]), two);
     assert.equal((await history())[0].copiedAt, today, "the earlier stretch says when its copy was made");
     assert.equal((await call("compare_class_line", { classId, curriculumId })).change.candidate, false, "the last change is compared without a line");

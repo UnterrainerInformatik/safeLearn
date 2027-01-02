@@ -1108,6 +1108,14 @@
         "notRequired": "Dieser Kurs gewichtet keine Online-Tests, und die Präsentation ist nicht als „Test erforderlich“ markiert.",
         "noLesson": "In diesem Schuljahr ist keine Stunde dieses Kurses mehr übrig, in der der Test geschrieben werden könnte."
       },
+      "notDone": {
+        "noCurriculum": "Dieser Kurs hat keinen Lehrplan, daher kann nichts davon als nicht gemacht markiert werden.",
+        "done": "Gib an, ob es absichtlich nicht gemacht wird: done ist true oder false.",
+        "what": "Nenne Seiten und Online-Tests (items), mindestens eine und höchstens 500. Ein Block lässt sich nicht als nicht gemacht markieren.",
+        "noItem": "{item} ist keine Seite und kein Online-Test der Blöcke, an denen dieser Kurs arbeitet.",
+        "created": "Der Leistungsnachweis zu „{title}“ existiert in diesem Kurs bereits. Nimm ihn zuerst mit „Nicht in dieser Klasse“ heraus.",
+        "graded": "„{title}“ ist in diesem Kurs als absichtlich nicht gemacht markiert, daher entsteht daraus kein Leistungsnachweis. Nimm zuerst das Kennzeichen weg oder füge die Seite als Eintrag in eine Stunde ein."
+      },
       "doneEarlier": {
         "noCurriculum": "Dieser Kurs hat keinen Lehrplan, daher kann nichts davon früher erledigt sein.",
         "done": "Gib an, ob es früher erledigt ist: done ist true oder false.",
@@ -3375,6 +3383,15 @@
       "helpPlan": "Ein Klemmbrett neben einer Präsentation sagt, dass sie einen Test verlangt; eines mit Kreuz, dass der Fragenpool dazu keine Frage enthält.",
       "helpLog": "Ein Klemmbrett neben einer Präsentation sagt, dass sie einen Test verlangt, eines mit Haken, dass dieser Kurs ihn hat. Sobald eine Präsentation als gehalten markiert ist, bietet ihr Eintrag den Test in der nächsten Stunde an; vorher wird nichts angelegt."
     },
+    "notDone": {
+      "action": "Absichtlich nicht gemacht",
+      "actionOf": "Absichtlich nicht gemacht: {label}",
+      "item": "absichtlich nicht gemacht",
+      "marked": "{label} als absichtlich nicht gemacht markiert.",
+      "unmarked": "{label} ist nicht mehr als absichtlich nicht gemacht markiert.",
+      "marksOf": "Kennzeichen von {label}",
+      "help": "Drei Dinge nehmen eine Seite aus dem heraus, was offen ist, und jedes sagt etwas anderes. Früher erledigt: Die Klasse hatte es vor diesem Schuljahr; es zählt als gehalten und seine Kernkompetenzen als abgedeckt. Absichtlich nicht gemacht: Nur dieser Kurs lässt es aus - eine Vertiefung, die eine Klasse mit wenig Zeit überspringt; die Klasse folgt weiter ihrer Vorlage, die Stoffplanung überspringt die Seite, und es entsteht kein Leistungsnachweis daraus, aber nichts zählt als gehalten oder abgedeckt. Weggelassen: Die Vorlage verwendet die Seite gar nicht; das wird im Lehrplan gewählt, für jede Klasse der Vorlage. Die ersten beiden setzt du hier an einem aufgeklappten Eintrag, und wer eines ankreuzt, nimmt das andere weg."
+    },
     "doneEarlier": {
       "action": "Früher erledigt",
       "actionOf": "Früher erledigt: {label}",
@@ -3570,6 +3587,10 @@
       "backToSchool": "Zurück zum Standard",
       "heldBy": "Gehalten",
       "assessedBy": "Beurteilt",
+      "notDoneBy": "Absichtlich nicht gemacht",
+      "notDoneList_one": "{count} Seite: {names}",
+      "notDoneList_other": "{count} Seiten: {names}",
+      "notDonePage": "{title} ({year})",
       "nothingToHold": "nichts zu halten",
       "heldOf": "{done} von {total}",
       "assessedOf": "{done} von {total} Kernkompetenzen",
@@ -3855,6 +3876,8 @@
       "blocksOpenHint": "Die Vorlage unterrichtet sie vor diesem Tag, die Klasse hat sie nicht ganz gehalten.",
       "blocksHeld": "Schon gehalten",
       "blocksHeldHint": "Die Vorlage plant sie erst ein, die Klasse hat sie schon ganz gehalten.",
+      "blocksNotDone": "Absichtlich nicht gemacht",
+      "blocksNotDoneHint": "Ein Kurs der Klasse hat diese Seiten absichtlich ausgelassen, und die Klasse hat sie nicht gehalten. Sie machen keinen Block offen.",
       "blocksDropped": "Nicht in der Vorlage",
       "blocksDroppedHint": "Die Klasse hat davon etwas gehalten, die Vorlage unterrichtet sie nicht.",
       "markDone": "im Unterrichtsprotokoll von {subject} als früher erledigt markieren",

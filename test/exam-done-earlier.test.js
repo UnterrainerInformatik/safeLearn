@@ -21,7 +21,7 @@ import { createColumn, missingAndCoverage, setResult, studentRecord } from "../e
 import { guideTabs } from "../exam/guide.js";
 import { addEntry, setEntryHeld, studentPlan, takeOver, usePlanPeriods } from "../exam/plan.js";
 import "../exam/planned.js";
-import { doneEarlier, doneEarlierRows, doneEarlierView, rememberPlanned, setDoneEarlier, withDoneEarlierChange } from "../exam/planned-setup.js";
+import { doneEarlier, doneEarlierRows, doneEarlierView, rememberPlanned, setDoneEarlier, withMarksChange } from "../exam/planned-setup.js";
 import { correctHandout } from "../exam/references.js";
 import { at, mondays, openPlanned, pages, periods, plannedSchool, pool } from "./planned-fixtures.js";
 
@@ -104,12 +104,12 @@ describe("a course marks parts of its curriculum as done earlier", () => {
   test("Undo puts every item back as it was, and is refused once the marks changed again", () => {
     const made = school();
     made.mark({ items: [{ path: k8s.helm }], done: true });
-    const { restore } = withDoneEarlierChange(db, made.course().id, () => made.mark({ blockId: made.kubernetes.id, done: true }));
+    const { restore } = withMarksChange(db, made.course().id, () => made.mark({ blockId: made.kubernetes.id, done: true }));
     assert.equal(doneEarlierRows(db, made.course().id).length, 3);
     restore();
     assert.deepEqual(doneEarlierView(db, made.course()).pages, [k8s.helm]);
-    assert.equal(withDoneEarlierChange(db, made.course().id, () => made.mark({ items: [{ path: k8s.helm }], done: true })).restore, null, "nothing changed, nothing to undo");
-    const again = withDoneEarlierChange(db, made.course().id, () => made.mark({ blockId: made.kubernetes.id, done: false }));
+    assert.equal(withMarksChange(db, made.course().id, () => made.mark({ items: [{ path: k8s.helm }], done: true })).restore, null, "nothing changed, nothing to undo");
+    const again = withMarksChange(db, made.course().id, () => made.mark({ blockId: made.kubernetes.id, done: false }));
     made.mark({ items: [{ path: k8s.pods }], done: true });
     assert.equal(refusal(again.restore), "exam.errors.undo.changed");
   });

@@ -180,6 +180,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `take_back_class_line_change` | yes, destructive | `DELETE /exam/api/classes/:id/curriculum/subjects/:curriculum/line/change` - takes the last change of a class's line back; when the class was planned for itself since, it answers without `confirm` what goes and changes nothing; cannot be undone |
 | `set_block_needs` | yes (idempotent), admin | `PUT /exam/api/curriculum-blocks/:id/needs` - the blocks a block needs, as a whole; a circle is refused and named |
 | `set_done_earlier` | yes | `PUT /exam/api/courses/:id/plan/done-earlier` - marks pages and online tests of the course's curriculum, or all of a block, as done earlier in this course, or unmarks them |
+| `set_not_done` | yes | `PUT /exam/api/courses/:id/plan/not-done` - marks pages and online tests of the course's curriculum as not done, on purpose, in this course, or unmarks them; the class keeps following its line |
 | `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
 | `list_lesson_plans` | no | the lesson plans (*Stoffplanung*) of one curriculum or of all: id, name, curriculum, lessons a week, lessons per semester and the courses of the current year that chose each, in the caller's scope |
 | `get_lesson_plan` | no | `GET /exam/api/forecasts/:id` - one lesson plan by `lessonPlanId`: name, curriculum, lessons a week and both semesters' lessons with their entries |
@@ -280,6 +281,22 @@ afterwards. It is refused in a closed year, for a course without a curriculum, f
 and for graded work the course has created already. What is done earlier is left out of the `lessonPlan` entries a lesson
 shows, and `get_gradebook` tells a competence only such items would assess in `missing.coveredEarlier` instead of
 `missing.notAssessed`; a legal competence's coverage names those it rests on as `earlier`.
+
+**Not done, on purpose** (`docs-exam-module.md`, The Lesson Log): `get_lesson_log` carries `notDone`, shaped as
+`doneEarlier`: what this course leaves out on purpose. `set_not_done` takes `courseId`, `items` (each `{ path }` or
+`{ setupId }`; it takes no block) and `done`; all or nothing, and it answers `notDone` and `doneEarlier` as they are
+afterwards. A page carries one of the two marks: setting one takes the other away, in `set_not_done` and in
+`set_done_earlier`. It is refused in a closed year, for a course without a curriculum, for what is no page or online test
+of the blocks the course is shown, for graded work the course has created already, and for a page the course's line does
+not use (`unusedItems`), naming the page and the reason. Unlike `set_class_pages` it does not cut the class loose from its
+line. What is not done is planned as what is done earlier - left out of the `lessonPlan` entries a lesson shows, no graded
+work, no test of a test slide - but says nothing of the class: `get_class_curriculum` counts such a page on neither side
+of a block's `held` and names it in the block's `notDone` (`path` or `setupId`, `title`, `year`), `compare_class_line`
+lists it in `blocks.notDone` (per block `items`) and counts it in `counts.notDone`, it makes no block open, and
+`get_gradebook` tells no competence as covered earlier because of it. A lesson that holds the page as held wins over the
+mark. `get_lesson_log` also carries `takenOffers`: the offers of the course's blocks its line takes (`blockId`, `block`,
+`path` or `setupId`, `name`, `offered: true`, `used: true`) - they count as any page and are the optional part of their
+block.
 
 **Assessed earlier** (`docs-exam-module.md`, The Gradebook): results of earlier school years count. `get_gradebook`
 tells in `missing.assessedEarlier` the competences the course owes that no column of it assesses and that a column of the

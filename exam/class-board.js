@@ -25,12 +25,12 @@
  */
 
 import { classesOfCohort, cohortOf, ConflictError, currentYear, dateParam, getCourse, getYear, gradeOfClass, inTransaction, listYears, NotFoundError, programmeOfClass, seesClass, viennaToday } from "./classes.js";
-import { boardGrades, columnOf, dayBefore, itemUseOf, needsOf, needStates, placesOf, teachesIn } from "./class-curriculum.js";
+import { boardGrades, columnOf, dayBefore, itemUseOf, needsOf, needStates, pageTitle, placesOf, teachesIn } from "./class-curriculum.js";
 import { moveBlock } from "./curriculum.js";
 import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, missingOf } from "./competences.js";
 import { assessedUntil } from "./gradebook.js";
 import { classLineOf, defaultLineId, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines, stretchesOf } from "./lines.js";
-import { hasDoneEarlier } from "./planned-setup.js";
+import { hasDoneEarlier, hasNotDone } from "./planned-setup.js";
 import { getProgramme, listProgrammes } from "./programmes.js";
 import { subjectFamilies } from "./subject-colours.js";
 
@@ -103,6 +103,14 @@ export function coursesOfCohort(db, cohort, curriculumId) {
  * online test done earlier in one of the courses (`course-done-earlier`)
  * counts whatever the date; an online test also counts once a sitting of the
  * test created from it opened.
+ *
+ * `notDone` is what one of the courses marks as not done, on purpose
+ * (`course-not-done`, design 4): `{ paths, setups }`, maps from the page's
+ * path and the online test's id to the school year of the course that marks
+ * it, the latest of several. It is no part of `paths` and `setups`: such a
+ * page is not held. Whoever counts what a block is held by drops it on both
+ * sides unless it is held all the same (`heldOf`). The date is not applied
+ * to the mark, as it is not applied to what is done earlier.
  */
 export function heldUntil(db, courses, date) {
   const paths = new Set();
@@ -112,14 +120,44 @@ export function heldUntil(db, courses, date) {
   const planned = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'course_planned'").get()
     ? db.prepare("SELECT DISTINCT p.setup_id FROM course_planned p JOIN sitting s ON s.test_id = p.test_id WHERE p.course_id = ? AND p.setup_id IS NOT NULL AND substr(s.opens_at, 1, 10) <= ?")
     : null;
+  const skipped = hasNotDone(db) ? db.prepare("SELECT path, setup_id FROM course_not_done WHERE course_id = ?") : null;
+  const notDone = { paths: new Map(), setups: new Map() };
   for (const course of courses) {
     for (const row of [...entries.all(course.id, date), ...(earlier?.all(course.id) ?? [])]) {
       if (row.path !== null) paths.add(row.path);
       else if (row.setup_id !== null) setups.add(row.setup_id);
     }
     for (const row of planned?.all(course.id, date) ?? []) setups.add(row.setup_id);
+    for (const row of skipped?.all(course.id) ?? []) {
+      if (row.path !== null) notDone.paths.set(row.path, course.year?.name ?? null);
+      else if (row.setup_id !== null) notDone.setups.set(row.setup_id, course.year?.name ?? null);
+    }
   }
-  return { paths, setups };
+  return { paths, setups, notDone };
+}
+
+/**
+ * What of a block's pages and online tests `list` (`heldItemsOf`) the class
+ * held, by `held` (`heldUntil`): `{ done, total, notDone }`.
+ *
+ * A page a course of the class marks as not done, on purpose, and that the
+ * class did not hold all the same counts on neither side (`course-not-done`,
+ * design 4): it is out of `total`, and `notDone` names it, `[{ path,
+ * setupId, title, year }]` with the school year of the course that marks
+ * it. A lesson that holds the page, and "done earlier" in another year's
+ * course, win over the mark. This is the one place that says so: the board
+ * and the comparison of a takeover both count through it.
+ */
+export function heldOf(db, list, held) {
+  const isHeld = (item) => (item.path !== null ? held.paths.has(item.path) : held.setups.has(item.setupId));
+  const yearOf = (item) => (item.path !== null ? held.notDone?.paths.get(item.path) : held.notDone?.setups.get(item.setupId));
+  const notDone = list.filter((item) => !isHeld(item) && yearOf(item) !== undefined);
+  const counted = list.filter((item) => !notDone.includes(item));
+  return {
+    done: counted.filter(isHeld).length,
+    total: counted.length,
+    notDone: notDone.map((item) => ({ path: item.path, setupId: item.setupId, title: pageTitle(db, item), year: yearOf(item) })),
+  };
 }
 
 /**
@@ -203,9 +241,10 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
       };
       if (key) {
         const over = afterSemester(key.years, place, key.date);
-        const list = items.get(place.id) ?? [];
-        const done = list.filter((item) => (item.path !== null ? held.paths.has(item.path) : held.setups.has(item.setupId))).length;
-        block.held = { done, total: list.length, state: list.length === 0 ? "empty" : stateOf(done, list.length, over) };
+        // Without what the class did not do on purpose (`course-not-done`): a block with nothing left has no filling.
+        const { done, total, notDone } = heldOf(db, items.get(place.id) ?? [], held);
+        block.held = { done, total, state: total === 0 ? "empty" : stateOf(done, total, over) };
+        block.notDone = notDone;
         const marked = carries.filter((competenceId) => assessed.has(competenceId)).length;
         block.assessed = carries.length === 0 ? null : { done: marked, total: carries.length, state: stateOf(marked, carries.length, over) };
       }

@@ -24,7 +24,7 @@ import { actsAsAdmin, classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
 import { recorded } from "../planning-marks.js";
-import { setDoneEarlier, setupView } from "../planned-setup.js";
+import { doneEarlierView, setDoneEarlier, setNotDone, setupView } from "../planned-setup.js";
 import { startPlannedAssignments } from "../submissions.js";
 import { notifySittings } from "../live.js";
 import { titleMatches } from "../handout-title.js";
@@ -706,7 +706,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`unusedItems` lists the pages and online tests of the course's blocks that the line its class follows does not use (`block-page-offers`): `blockId`, `block` (its title), `path` or `setupId`, `name`, `offered`, `used: false` and `reason` - `notTaken` for an offer the line does not take, `left` for a page of the standard it leaves out. " +
         "Such an item is not planned matter of the course: it is not among what is not planned yet, creates no graded work and asks for no test, so do not tell it as missing and do not plan it unless the teacher asks - it can still be written into a lesson as any page. Every other page and online test of the course's blocks (get_curriculum with `classId`) is used. A line or a class takes and leaves pages with set_line_pages and set_class_pages. " +
         "`doneEarlier` lists what the course did before this school year (set_done_earlier): `pages`, their paths, and `onlineTests` (`setupId`, `title`). " +
-        "The lesson plan that shows through leaves these out and passes over a lesson that holds nothing else but texts; do not plan them again unless the teacher asks.",
+        "The lesson plan that shows through leaves these out and passes over a lesson that holds nothing else but texts; do not plan them again unless the teacher asks. " +
+        "`notDone` lists, shaped the same, what the course does not do on purpose (set_not_done): the class did NOT have these - nothing of them counts as held or covered -, and they are planned as what is done earlier: left out of the lesson plan that shows through, not among what is not planned yet, no graded work and no test from them. Do not tell them as missing and do not plan them unless the teacher asks. " +
+        "`takenOffers` lists the offers (German Angebot) of the course's blocks that the line its class follows takes: `blockId`, `block`, `path` or `setupId`, `name`, `offered: true` and `used: true`. They count as any page of the standard does; they are the optional part of their block, so they are what a class short of time would leave out first (set_not_done). Every page and online test of the course's blocks that is in neither `takenOffers` nor `unusedItems` is part of the standard.",
       inputSchema: {
         courseId: id("course"),
         from: isoDate.optional().describe("The first date of the range, YYYY-MM-DD."),
@@ -719,7 +721,12 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         const told = withLessonPlanNames(withRunningProjects(withCandidates(withPlannedUnits(db, read), homeworkWithoutHandout(db, course))));
         // What the course's line does not use of its blocks (`block-page-offers`), named and said in the words of get_curriculum: `used: false` with the reason.
         const titleOf = db.prepare("SELECT title FROM curriculum_block WHERE id = ?");
-        const plan = { ...told, unusedItems: (told.unusedItems ?? []).map(({ blockId, path, setupId, offered, reason }) => ({ blockId, block: titleOf.get(blockId)?.title ?? null, path, setupId, name: pageTitle(db, { path, setupId }), offered, used: false, reason })) };
+        const plan = {
+          ...told,
+          unusedItems: (told.unusedItems ?? []).map(({ blockId, path, setupId, offered, reason }) => ({ blockId, block: titleOf.get(blockId)?.title ?? null, path, setupId, name: pageTitle(db, { path, setupId }), offered, used: false, reason })),
+          // The offers the line takes, said the same way: `offered: true`, `used: true` (`block-page-offers`, "An offer the line takes is named where it is planned").
+          takenOffers: (told.takenOffers ?? []).map(({ blockId, path, setupId }) => ({ blockId, block: titleOf.get(blockId)?.title ?? null, path, setupId, name: pageTitle(db, { path, setupId }), offered: true, used: true })),
+        };
         return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson logs." };
       },
     }),
@@ -797,6 +804,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "creates no graded work, asks for no test of a test slide, and no longer counts as not planned; a competence only such items would assess is " +
         "told as covered earlier in the gradebook (`missing.coveredEarlier`) instead of not assessed. Entries the lesson log already holds stay, and a page done earlier can still be planned. " +
         "Refused in a closed school year, for a course without a curriculum, for what is no page or online test of it, and for graded work the course has created already. " +
+        "A page carries one mark: marking it as done earlier takes \"not done, on purpose\" (set_not_done) away from it. Use set_not_done instead when the class did not have the matter and will not have it. " +
         "Answers `doneEarlier`, what is marked afterwards: `pages` and `onlineTests` (`setupId`, `title`). Ask the teacher before you call it.",
       inputSchema: {
         courseId: id("course"),
@@ -810,6 +818,37 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       },
       annotations: writes,
       handler: async ({ courseId, blockId, items, done }, req) => ({ doneEarlier: setDoneEarlier(db, await courseOf(req, courseId), { blockId, items, done }, { username: identityOf(req) }) }),
+    }),
+    tool({
+      name: "set_not_done",
+      title: "Mark pages of a curriculum as not done, on purpose, in a course",
+      description:
+        "Marks pages and online tests of a course's curriculum as not done, on purpose, in that course - a deepening a class short of time leaves out -, or takes the mark away, " +
+        "as \"Not done, on purpose\" on the lesson log's panel does. For this course only: the curriculum, its lesson plans, the line and every other course stay as they are, " +
+        "and the class goes on following its line - unlike set_class_pages, which leaves a page out for the class by cutting the class loose from its line, so that later changes of the line reach it no more. " +
+        "It differs from set_done_earlier in what it says: the class did NOT have the matter. Nothing counts as held (get_class_curriculum and compare_class_line count such a page on neither side and name it in `notDone`) " +
+        "and nothing as covered: a competence only such a page would assess stays not assessed in the gradebook, and what the course owes does not change. Tell the teacher that before the call. " +
+        "In planning it acts as done earlier does: the page is left out of the lesson plan that shows through in the lesson log (the lessons behind it move up), creates no graded work, " +
+        "asks for no test of a test slide, and no longer counts as not planned. Entries the lesson log already holds stay, and the page can still be written into a lesson. " +
+        "`items` are pages by `path` and online tests by `setupId`; it takes no block - a whole block left out is the line's or the class's choice (set_line_block, set_class_block). `done` true marks, false unmarks. All or nothing. " +
+        "A page carries one mark: marking it takes \"done earlier\" away from it. " +
+        "Refused, with the reason and nothing stored: in a closed school year, for a course without a curriculum, for what is no page or online test of the blocks the course is shown, " +
+        "for graded work the course has created already, and for a page or an online test the course's line does not use (get_lesson_log `unusedItems`), which counts for the course in no way already. " +
+        "Answers `notDone` and `doneEarlier`, what is marked afterwards: each `pages` and `onlineTests` (`setupId`, `title`). Undo it by calling it with `done: false`. Ask the teacher before you call it.",
+      inputSchema: {
+        courseId: id("course"),
+        items: z
+          .array(z.object({ path: z.string().optional().describe("A page's corpus path."), setupId: z.number().int().optional().describe("An online test's setupId.") }))
+          .min(1)
+          .max(500)
+          .describe("Pages and online tests of the course's curriculum."),
+        done: z.boolean().describe("true: not done, on purpose; false: the mark is taken away."),
+      },
+      annotations: writes,
+      handler: async ({ courseId, items, done }, req) => {
+        const course = await courseOf(req, courseId);
+        return { notDone: setNotDone(db, course, { items, done }, { username: identityOf(req) }), doneEarlier: doneEarlierView(db, course) };
+      },
     }),
     tool({
       name: "shift_lesson_log",

@@ -115,7 +115,7 @@ import { servableProjectHandout } from "./projects.js";
 import { startPlannedAssignments } from "./submissions.js";
 import { notifySittings } from "./live.js";
 import { confirmPlanned } from "./planned.js";
-import { setDoneEarlier, withDoneEarlierChange, proposedUnits } from "./planned-setup.js";
+import { doneEarlierView, setDoneEarlier, setNotDone, withMarksChange, proposedUnits } from "./planned-setup.js";
 import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
 import { listProgrammes } from "./programmes.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutLegalCompetence, withPlanChange } from "./undo.js";
@@ -731,7 +731,13 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("put", "/courses/:id/plan/done-earlier", async (req, res) => {
     const course = await courseOf(req);
     const change = () => ({ doneEarlier: setDoneEarlier(db, course, req.body ?? {}, { username: identityOf(req) }) });
-    return offerUndo(undo, req, res, write(() => withDoneEarlierChange(db, course.id, change)), { kind: "course", id: course.id });
+    return offerUndo(undo, req, res, write(() => withMarksChange(db, course.id, change)), { kind: "course", id: course.id });
+  });
+  // "Not done, on purpose" on the panel's pages and online tests (`course-not-done`): for this course alone, with Undo. One Undo puts both marks back.
+  api("put", "/courses/:id/plan/not-done", async (req, res) => {
+    const course = await courseOf(req);
+    const change = () => ({ notDone: setNotDone(db, course, req.body ?? {}, { username: identityOf(req) }), doneEarlier: doneEarlierView(db, course) });
+    return offerUndo(undo, req, res, write(() => withMarksChange(db, course.id, change)), { kind: "course", id: course.id });
   });
   // A block of another grade taken in for this course, or given back (`curriculum-grades`): `{ takeIn, giveBack }`, with Undo.
   api("put", "/courses/:id/plan/planned/skip", async (req, res) => {
