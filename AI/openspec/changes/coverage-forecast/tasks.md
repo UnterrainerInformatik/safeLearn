@@ -39,5 +39,5 @@
 
 ## 7. Rollout
 
-- [ ] 7.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
-- [ ] 7.2 On htl.dev: read the forecast of `Informatik` and report to Gerald the classes with a warning and the courses without a forecast; compare one board and one lesson log with before the deploy
+- [x] 7.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 7.2 On htl.dev: read the forecast of `Informatik` and report to Gerald the classes with a warning and the courses without a forecast; compare one board and one lesson log with before the deploy
