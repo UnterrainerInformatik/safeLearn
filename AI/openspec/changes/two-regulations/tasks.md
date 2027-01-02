@@ -60,5 +60,5 @@
 ## 9. Rollout
 
 - [x] 9.1 Rehearse the migration on a copy of the htl.dev database, if the copy can be had: counts, `foreign_key_check`, answers before and after
-- [ ] 9.2 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
-- [ ] 9.3 On htl.dev, read-only: compare board, Coverage and curriculum of `WMC` and `POSE` with before the deploy; start no regulation there
+- [x] 9.2 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 9.3 On htl.dev, read-only: compare board, Coverage and curriculum of `WMC` and `POSE` with before the deploy; start no regulation there
