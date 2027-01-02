@@ -40,7 +40,7 @@
 
 - [x] 7.1 `AI/use-cases/`: UC-F1 ("nothing says when the work is done" answered for the floor), UC-F3, UC-M5 (the list's first half done; the forecast stays), README ("Nothing checks the chain", the table of pages), `gaps.md` (the floor is told; what stays open)
 - [x] 7.2 `AI/architecture.md` and `docs-exam-module.md`: `exam/floor.js`, the page, the two findings and how they stand to `uncarried` and `missing`
-- [ ] 7.3 Run the unit tests and the browser groups of the board, the curriculum and the bar; add `legal-competence-floor` to `AI/memory/test-full-run-state.md`; ask Gerald before a full `npm test`, naming the changes since the last full run
+- [x] 7.3 Run the unit tests and the browser groups of the board, the curriculum and the bar; add `legal-competence-floor` to `AI/memory/test-full-run-state.md`; ask Gerald before a full `npm test`, naming the changes since the last full run (2027-01-02: Gerald asked for the full run; 2988 of 2988 on `98eb055`, which covers the unit tests and these groups)
 - [x] 7.4 `openspec validate legal-competence-floor --strict`
 
 ## 8. Rollout
