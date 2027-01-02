@@ -60,10 +60,12 @@ This is the takeover (UC-O1 to UC-O4) at any day of the year, not only between g
 
 **Today**
 - The coverage of a GK is derived per course; the board of a class tells by a key date what was held and assessed. Nothing looks ahead.
+- The AV's list exists for the plan (`legal-competence-floor`, 2027-01-02): the page Coverage per programme lists, over all subjects, every line and every class planned for itself with the GKs without a KK and the GKs none of whose KKs a used block covers; lines no class follows stand apart. Every teacher reads it, and over MCP `check_competence_floor` answers the same. It says what the plan holds, not what a class has held or assessed.
 
 **Missing**
 - **A forecast of coverage**: from the class's plan and pace, which GKs will be open at the end of the year, and at the end of grade 5.
-- The AV's list over all classes and lines: a GK without a KK in a line, and a GK a class will not cover.
+- The second half of the AV's list: a GK a class will not cover. (The first half, a GK without a KK in a line, is done with `legal-competence-floor`.)
+- No message reaches the AV: the list is a page to open, nothing is sent.
 - Whether and how another subject covers a GK (`gaps.md`).
 
 ## UC-M6: Another line moves what my block needs

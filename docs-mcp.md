@@ -176,6 +176,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `delete_block` | yes, destructive; every teacher | `DELETE /exam/api/curriculum-blocks/:id` - removes an offered block; refused while a line or a class takes it, naming them, and for a block of the school's standard |
 | `set_class_line` | yes, destructive with `confirm` | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line` - lets a class follow a line of one curriculum. With `from` (a day) from that day on: the line followed so far stays for the time before, as it stood, nothing is lost and nothing is confirmed; the answer holds the class's stretches and the counts of the comparison. Without `from` for the whole stretch that holds today: for a class planned for itself it answers, without `confirm`, what the class would lose and changes nothing, and with `confirm` drops the class's copy; the same right as `set_class_block` |
 | `compare_class_line` | no | `GET /exam/api/classes/:id/curriculum/subjects/:curriculum/comparison?line=&from=` - the comparison of a takeover: per legal competence what the class had and what the line expects (`assessed`, `ahead`, `open`), and the blocks open, held already and not taught by the line; for a line and a day before a change, or without them for the class's last change; for every teacher who sees the class |
+| `check_competence_floor` | no | `GET /exam/api/programmes/:id/coverage` for a programme; for one curriculum the same derivation (`floorOfCurriculum`) - what is below the floor "at least one competence per legal competence": per teachers' line and per class planned for itself `withoutCompetence` and `notCarried` (with the competences and the unused blocks that cover them, `left` or `notTaken`); with `programmeId` also `outside` per legal competence and `summary`; exactly one of `programmeId` and `curriculumId`; for every teacher |
 | `move_class_line_change` | yes | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line/from` - moves the day of the last change of a class's line, within the limits a change has; the same right as `set_class_line` |
 | `take_back_class_line_change` | yes, destructive | `DELETE /exam/api/classes/:id/curriculum/subjects/:curriculum/line/change` - takes the last change of a class's line back; when the class was planned for itself since, it answers without `confirm` what goes and changes nothing; cannot be undone |
 | `set_block_needs` | yes (idempotent), admin | `PUT /exam/api/curriculum-blocks/:id/needs` - the blocks a block needs, as a whole; a circle is refused and named |
@@ -315,6 +316,16 @@ teaches before the change that the class has not held. `compare_class_line` answ
 `set_class_line` with `from` makes the change, `move_class_line_change` and `take_back_class_line_change` correct the last
 one. A write into a semester of an earlier line (`set_class_block`, `set_block_competences` with `classId`) is refused
 with the day that stretch ended. Every day is written `YYYY-MM-DD`.
+
+**The floor** (`legal-competence-floor`, `docs-exam-module.md`, Coverage): in every line each legal competence needs at
+least one competence, and a block the line uses has to cover one of them. `check_competence_floor` answers what is below
+it for a study programme (`programmeId`: every subject in the order of the table of lessons, with `summary` and `outside`
+per legal competence) or for one curriculum (`curriculumId`). Each teachers' line (`id`, `name`, `owners`, `default`,
+`classes`, `followed`) and each class planned for itself today (`classId`, `name`, `lineId`, `copiedFrom`) carries
+`withoutCompetence` and `notCarried`; under `notCarried` each competence names the blocks that cover it and are not used
+(`left`, `notTaken`), or none. One carried competence is enough. Both lists empty means the line meets the floor: that is
+how an assistant knows it is done after `set_legal_competences`, `set_competences` and `set_block_competences`. Nothing is
+refused below the floor, nothing is stored, and the tool says nothing of what a class has held or assessed.
 
 **Offers among the pages of a block** (`block-page-offers`): within a block a page or an online test is part of the
 standard or an offer. `get_curriculum` carries on each `offered` and `used` - whether the line shown counts it; without a

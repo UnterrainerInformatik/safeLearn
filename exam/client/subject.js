@@ -35,6 +35,7 @@ import { brickKeys, quietText, settleBricks } from "./brick-keys.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 import { CompetenceList, competenceName, competenceTexts, gradeName, hideTip, legalName, legalTextId, legalTip, competenceTip, textId, semesterName, shiftFrom, withLegal, withTip } from "./competences.js";
+import { floorCountLine } from "./floor.js";
 import { CurriculumView, frameNote, gradeHref, gradeLinks, openNoteOnClick, planningFlow, programmeHref } from "./curriculum.js";
 
 const SEMESTERS = [1, 2];
@@ -112,6 +113,8 @@ class SubjectView extends CurriculumView {
       this.programmeLinks(),
       // The line whose competences the page shows, the other lines, and what is done with a line.
       lineChooser(this),
+      // What is below the floor in the line shown, with the ways to Coverage (`legal-competence-floor`); nothing at zero and without a line.
+      floorCountLine(data.line ? data.floor : null, data.programmes ?? []),
       h("span", { class: "sl-exam-curriculum-used" }, used),
       // Deleting the curriculum is a write to the frame.
       this.frame ? dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }) : null,
@@ -146,7 +149,11 @@ class SubjectView extends CurriculumView {
    */
   settleChoice() {
     const { data } = this;
-    this.chosen ??= null;
+    // An address that names a legal competence opens it, once: Coverage leads here that way (`legal-competence-floor`).
+    if (this.chosen === undefined) {
+      const asked = new URLSearchParams(location.search).get("legal");
+      this.chosen = /^[1-9]\d*$/.test(asked ?? "") ? { legal: Number(asked) } : null;
+    }
     if (this.chosen?.legal !== undefined && !data.legalCompetences.some((legal) => legal.id === this.chosen.legal)) this.chosen = null;
     if (this.chosen?.grade !== undefined && !data.competences.some((competence) => competence.legalId === null && competence.taughtGrade === this.chosen.grade)) this.chosen = null;
   }

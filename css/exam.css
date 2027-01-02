@@ -14051,3 +14051,241 @@ a.sl-exam-grade-link:hover {
     border-left: 0;
   }
 }
+
+/* ------------------------------------------------------------------------
+   Coverage of a study programme (`legal-competence-floor`): what is below
+   the floor "at least one competence per legal competence", as a list. One
+   section per subject under the board's band; an entry per line or class;
+   the two findings apart, each with a sign and its words.
+   ------------------------------------------------------------------------ */
+.sl-exam-floor-tools {
+  border-radius: var(--sl-exam-radius-l);
+  border-bottom-color: var(--sl-exam-border-strong);
+}
+
+.sl-exam-floor-to-board,
+.sl-exam-board-to-coverage {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-floor-body {
+  max-width: 62rem;
+  margin-top: var(--sl-exam-space-4);
+}
+
+#markdown-content .sl-exam-floor-what {
+  max-width: 75ch;
+  margin: 0 0 var(--sl-exam-space-3);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-floor-summary {
+  margin: 0 0 var(--sl-exam-space-5);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-m);
+  background: var(--sl-exam-surface-subtle);
+}
+
+#markdown-content .sl-exam-floor-summary.is-below {
+  border-color: var(--sl-exam-border-strong);
+  background: var(--sl-exam-surface-notice);
+}
+
+.sl-exam-floor-summary-apart {
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-floor svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+
+.sl-exam-floor-summary.is-below svg,
+.sl-exam-floor-finding h4 svg,
+.sl-exam-floor-count svg {
+  color: var(--sl-exam-warning);
+}
+
+.sl-exam-floor-met svg,
+.sl-exam-floor-summary:not(.is-below) svg {
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-floor-subject {
+  margin: 0 0 var(--sl-exam-space-5);
+  padding-top: var(--sl-exam-space-3);
+  border-top: 1px solid var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-floor-subject-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  margin: 0 0 var(--sl-exam-space-2);
+  padding: 0;
+  border: 0;
+  font-size: 1.1em;
+}
+
+.sl-exam-floor-subject-count {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 400;
+}
+
+#markdown-content .sl-exam-floor-subject h3 {
+  margin: var(--sl-exam-space-3) 0 var(--sl-exam-space-1);
+  padding: 0;
+  border: 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+#markdown-content .sl-exam-floor-subject > p {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-floor-entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-floor-entry {
+  margin: 0;
+  padding: var(--sl-exam-space-2) 0;
+}
+
+#markdown-content .sl-exam-floor-entry + .sl-exam-floor-entry {
+  border-top: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-floor-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sl-exam-space-2);
+}
+
+.sl-exam-floor-entry-name {
+  font-weight: 600;
+}
+
+.sl-exam-floor-tag {
+  padding: 0 var(--sl-exam-space-1);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-floor-entry-facts {
+  min-width: 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+#markdown-content .sl-exam-floor-met {
+  margin: 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-floor-finding {
+  margin-top: var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-floor-finding h4 {
+  margin: 0 0 var(--sl-exam-space-1);
+  padding: 0;
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+#markdown-content .sl-exam-floor-finding p {
+  max-width: 75ch;
+  margin: 0 0 var(--sl-exam-space-1);
+}
+
+#markdown-content .sl-exam-floor-legal,
+#markdown-content .sl-exam-floor-competences {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-floor-legal {
+  padding-left: var(--sl-exam-space-5);
+}
+
+#markdown-content .sl-exam-floor-legal > li {
+  margin: 0;
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+}
+
+#markdown-content .sl-exam-floor-competences {
+  padding-left: var(--sl-exam-space-4);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-floor-competences > li {
+  margin: 0;
+}
+
+.sl-exam-floor-number {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.sl-exam-floor-outside {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-floor-unfollowed {
+  margin-top: var(--sl-exam-space-3);
+}
+
+.sl-exam-floor-unfollowed > summary {
+  padding: var(--sl-exam-space-1) 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  cursor: pointer;
+}
+
+.sl-exam-floor-unfollowed-name {
+  font-weight: 600;
+}
+
+.sl-exam-floor-unfollowed > .sl-exam-floor-entries {
+  padding-left: var(--sl-exam-space-4);
+}
+
+/* The line that counts what is below the floor: in the band of the curriculum's first page and in a subject's sheet on the board. */
+#markdown-content .sl-exam-floor-count {
+  margin: 0 0 var(--sl-exam-space-2);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-board-tools .sl-exam-floor-count {
+  margin: 0;
+}
+
+.sl-exam-floor-count svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -1px;
+}
+
+#markdown-content .sl-exam-board-sheet .sl-exam-floor-count {
+  margin-top: var(--sl-exam-space-4);
+}

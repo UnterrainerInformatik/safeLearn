@@ -4,7 +4,8 @@
  * programmes for every teacher to read and an admin to write, the lines of a
  * curriculum, the board of a programme for the school's standard, for a line
  * and for a class, and the writes of a line's and a class's planning and of
- * the needs.
+ * the needs, and the page Coverage of a programme with its data
+ * (`legal-competence-floor`), which every teacher reads and nothing writes.
  *
  * The gates are here and nowhere else (class-curriculum design 6, 7,
  * curriculum-lines design 6): the school's standard, the programmes, the
@@ -26,6 +27,7 @@ import { placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, 
 import { asRefusal, ForbiddenError, InvalidInputError, NotFoundError, viennaToday, visibleRecord } from "./classes.js";
 import { addCompetence, carriersOf, competencesOf, coversOf, curriculumOfCompetence, missingOf, removeCompetence, setBlockCompetences, setCover, updateCompetence } from "./competences.js";
 import { blockOf, curriculumOfBlock, moveBlock, setBlockOffered } from "./curriculum.js";
+import { floorOfProgramme } from "./floor.js";
 import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import {
   changeLineFrom,
@@ -101,6 +103,12 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     const id = idOf(req.params.id);
     return offerUndo(undo, req, res, withProgrammeChange(db, id, () => deleteProgramme(db, id)), { kind: "programme", id, admin: true });
   });
+
+  // What is below the floor over the programme's subjects (`legal-competence-floor`): every teacher reads it, nothing writes.
+  api("get", "/programmes/:id/coverage", async (req) => ({
+    ...floorOfProgramme(db, idOf(req.params.id), await whoOf(req), { people: people() }),
+    programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })),
+  }));
 
   // ------------------------------------------------------------------ lines
 
@@ -411,13 +419,13 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
   // ------------------------------------------------------------------- pages
 
   // `title` names the page in the breadcrumb: the board of the school and of a line is no class's.
-  const page = (path, title, element) =>
+  const page = (path, title, element, { kind = "class-curriculum", current = "board" } = {}) =>
     router.get(
       path,
       teacherPage,
       handle(async (req, res) => {
         const { params, context } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title, context, kind: "class-curriculum", params, current: "board" }));
+        res.send(await teacherShell({ db, startPage, req, title, context, kind, params, current }));
       })
     );
   page("/programmes/:id", (t) => t("exam.pages.curriculumBoard"), async (req) => {
@@ -426,6 +434,13 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     const lineId = /^[1-9]\d{0,9}$/.test(String(req.query?.line ?? "")) ? Number(req.query.line) : null;
     return { params: { programme: String(programme.id), ...(lineId === null ? {} : { line: String(lineId) }) }, context: contextFromQuery(req.query) };
   });
+  // Coverage of a programme (`legal-competence-floor`): read-only, with the bar's choice kept.
+  page(
+    "/programmes/:id/coverage",
+    (t) => t("exam.pages.coverage"),
+    async (req) => ({ params: { programme: String(getProgramme(db, idOf(req.params.id)).id) }, context: contextFromQuery(req.query) }),
+    { kind: "coverage", current: "coverage" }
+  );
   page("/classes/:id/curriculum", (t) => t("exam.pages.classCurriculum"), async (req) => {
     const klass = await classOf(req);
     return { params: { programme: String(klass.programme.id), class: String(klass.id) }, context: { classId: klass.id } };

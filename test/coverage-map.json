@@ -645,7 +645,8 @@
         "test/exam-fixtures.js",
         "exam/lines.js",
         "exam/client/plan.js",
-        "exam/client/slide-groups.js"
+        "exam/client/slide-groups.js",
+        "exam/client/floor.js"
       ],
       "corpus": [
         "md/navigation-tests/(02) Second/(01) Basics (PRES).md",
@@ -1633,7 +1634,7 @@
       "corpus": []
     },
     "test/exam-board-routes.test.js": {
-      "what": "The routes and MCP tools of the study programmes and of a class's curriculum in this process, over a database and a corpus of their own (study-programmes, class-curriculum): programmes read by every teacher and written by an admin with Undo; every write to the frame of a curriculum refused to a teacher who is no admin, who still fills blocks and ticks; the school's standard on the board moved and worded by an admin; a class's layer changed by the teacher its timetable names in the subject, refused to a colleague without a lesson there and not found for a class out of scope; a student refused everything; set_curriculum's frame check, the admin tools, semesters told as `5 WS`, and no set_course_blocks. Offers among the pages of a block (block-page-offers): every teacher adds an offer and makes an item an offer or part of the standard with Undo, an offer added while the page shows one's own line is taken by it, a line's owner and an admin take and leave pages all or nothing, a teacher who is no owner is refused with the owners' names, the teacher of the subject in a class does it for the class, which cuts it loose, the page of a grade opened for a course names that class, and a student changes nothing.",
+      "what": "The routes and MCP tools of the study programmes and of a class's curriculum in this process, over a database and a corpus of their own (study-programmes, class-curriculum): programmes read by every teacher and written by an admin with Undo; every write to the frame of a curriculum refused to a teacher who is no admin, who still fills blocks and ticks; the school's standard on the board moved and worded by an admin; a class's layer changed by the teacher its timetable names in the subject, refused to a colleague without a lesson there and not found for a class out of scope; a student refused everything; set_curriculum's frame check, the admin tools, semesters told as `5 WS`, and no set_course_blocks. Offers among the pages of a block (block-page-offers): every teacher adds an offer and makes an item an offer or part of the standard with Undo, an offer added while the page shows one's own line is taken by it, a line's owner and an admin take and leave pages all or nothing, a teacher who is no owner is refused with the owners' names, the teacher of the subject in a class does it for the class, which cuts it loose, the page of a grade opened for a course names that class, and a student changes nothing. The floor (legal-competence-floor): the data of the page Coverage for every teacher with every line, no class the session does not see, refused to a student and with no write; the two counts in the answers of the first page and of the boards; and the tool check_competence_floor for a programme and for one curriculum, answering what the page reads, refused for neither and for both ids and for a student.",
       "guards": [
         "exam/routes-board.js",
         "exam/routes-plan.js",
@@ -1646,7 +1647,8 @@
         "exam/gate.js",
         "test/plan-routes.js",
         "exam/lines.js",
-        "exam/mcp-tools/lines.js"
+        "exam/mcp-tools/lines.js",
+        "exam/floor.js"
       ],
       "corpus": []
     },
@@ -1721,6 +1723,37 @@
         "exam/course-scope.js",
         "exam/references.js",
         "exam/routes-plan.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-floor.test.js": {
+      "what": "The floor \"at least one competence per legal competence\" without a browser (legal-competence-floor), on temporary databases: the three states of a legal competence in a line - without a competence, not carried with its competences and the unused blocks that cover them (left out, offered and not taken), met by one carried competence -, that a page left out and a mark \"not done\" change nothing, that a competence without a legal competence is no finding and that nothing is refused below the floor; the lines of a curriculum with the default line first, owners, followers as the session sees them and `followed` whoever looks, the classes planned for themselves by their class of the current year and only for a session that sees them; the subjects of a programme in its order with a subject without a line, one without a legal competence, a grade outside the table of lessons and the summary with unfollowed lines counted apart; a programme of fourteen subjects derived within a bound; the counts the first page and the board answer; and the entry Coverage in the bar's Planning list.",
+      "guards": [
+        "exam/floor.js",
+        "exam/competences.js",
+        "exam/lines.js",
+        "exam/programmes.js",
+        "exam/curriculum.js",
+        "exam/class-board.js",
+        "exam/bar.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-coverage.test.js": {
+      "what": "Coverage of a study programme in the browser (legal-competence-floor), in a process and database of its own: the page as an admin - the sentence that says what is checked, the summary, the subjects in the programme's order with tile and number of legal competences, the lines a class follows with the default line first, the classes planned for themselves, the folded lines no class follows opened by keyboard, the two findings apart with the competences and the unused blocks, a subject without a line, one without a legal competence, a grade outside the table of lessons, no control that changes anything; the links to the first page with the line chosen and a legal competence opened, and to a class's board; the band of the first page counting both findings and leading back, nothing for a line that meets the floor; a teacher who owns no line reading every line and no class they do not see, a student refused page and data; the way from the boards and the count in a subject's sheet for a line and a class, none for the school's standard; Coverage in the bar's Planning list with and without a class, and the change between programmes; both themes and a phone's width.",
+      "guards": [
+        "exam/client/floor.js",
+        "exam/floor.js",
+        "exam/routes-board.js",
+        "exam/bar.js",
+        "exam/client/subject.js",
+        "exam/client/class-curriculum.js",
+        "exam/client/exam-client.js",
+        "css/exam.css",
+        "i18n/en.json",
+        "test/harness.js",
+        "test/exam-bar.js",
+        "test/exam-fixtures.js"
       ],
       "corpus": []
     }

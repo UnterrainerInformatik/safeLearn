@@ -251,7 +251,8 @@
       "lessonLog": "Lehrstoff",
       "board": "Lehrplan-Tafel",
       "seating": "Sitzplan",
-      "calendar": "Kalender"
+      "calendar": "Kalender",
+      "coverage": "Abdeckung"
     },
     "categories": {
       "backToPool": "Zurück zum Fragenpool",
@@ -1194,6 +1195,9 @@
         "notInBlock": "Nicht im Block „{title}“: {page}. Nichts wurde geändert.",
         "notTaken": "„{page}“ ist in „{title}“ ein Angebot, das die Klasse nicht nimmt: Erst nimmt es die Vorlage oder die Klasse.",
         "left": "„{page}“ lässt die Klasse in „{title}“ weg: Erst verwendet sie die Vorlage oder die Klasse wieder."
+      },
+      "floor": {
+        "which": "Nenn entweder einen Lehrgang (programmeId) oder einen Lehrplan (curriculumId), nicht beides und nicht keines."
       }
     },
     "frame": {
@@ -1636,7 +1640,8 @@
       "plan": "Lehrstoff",
       "forecast": "Stoffplanung",
       "classCurriculum": "Lehrplan der Klasse",
-      "curriculumBoard": "Lehrplan-Board"
+      "curriculumBoard": "Lehrplan-Board",
+      "coverage": "Abdeckung"
     },
     "participant": {
       "candidate": "Tritt zur Matura an",
@@ -3948,6 +3953,58 @@
       "countLeft_one": "{count} weggelassen",
       "countLeft_other": "{count} weggelassen",
       "help": "Eine Seite oder ein Online-Test gehört in seinem Block zum Standard oder ist ein Angebot. Mit einer Vorlage zeigt jeder Baustein, ob sie ihn verwendet; wer die Vorlage ändern darf, nimmt ein Angebot, gibt es zurück, lässt eine Seite weg oder verwendet sie wieder. Alles dazu steht im Menü des Bausteins, das auch die Menütaste oder Umschalt+F10 öffnet."
+    },
+    "floor": {
+      "what": "Diese Seite prüft die Untergrenze in jeder Vorlage und in jeder eigenen Planung einer Klasse: Jede Gesetzes-Kompetenz braucht dort mindestens eine Kernkompetenz, und ein Block, der dort unterrichtet wird, muss eine davon abdecken. Was eine Klasse gehalten oder geprüft hat, sagt sie nicht.",
+      "toBoard": "Lehrplan-Tafel von {name}",
+      "summaryNone": "Nichts liegt unter der Untergrenze.",
+      "summaryNoneTaught": "Nichts, dem eine Klasse folgt, liegt unter der Untergrenze.",
+      "summaryBelow": "Unter der Untergrenze: {parts}.",
+      "summarySubjects_one": "{count} Fach",
+      "summarySubjects_other": "{count} Fächer",
+      "summaryLines_one": "{count} Vorlage, der eine Klasse folgt",
+      "summaryLines_other": "{count} Vorlagen, denen eine Klasse folgt",
+      "summaryClasses_one": "{count} selbst geplante Klasse",
+      "summaryClasses_other": "{count} selbst geplante Klassen",
+      "summaryUnfollowed_one": "Dazu {count} Vorlage, der keine Klasse folgt.",
+      "summaryUnfollowed_other": "Dazu {count} Vorlagen, denen keine Klasse folgt.",
+      "noSubjects": "Dieser Lehrgang hat noch keine Fächer.",
+      "noLine": "Dieses Fach hat noch keine Vorlage. Kernkompetenzen gehören zu einer Vorlage, also gibt es nichts zu prüfen.",
+      "noLegal": "Noch keine Gesetzes-Kompetenz eingetragen.",
+      "followedHeading": "Vorlagen, denen eine Klasse folgt",
+      "ownHeading": "Selbst geplante Klassen",
+      "noFollowed": "Keiner Vorlage dieses Fachs folgt eine Klasse.",
+      "unfollowed_one": "{count} Vorlage, der keine Klasse folgt",
+      "unfollowed_other": "{count} Vorlagen, denen keine Klasse folgt",
+      "unfollowedBelow": "{count} davon unter der Untergrenze",
+      "unfollowedMet": "keine unter der Untergrenze",
+      "defaultTag": "Standard-Vorlage",
+      "ownersOf": "Zuständig: {owners}",
+      "classesOf": "Klassen: {classes}",
+      "classesHidden": "gefolgt von Klassen, die du nicht siehst",
+      "copiedFrom": "kopiert von {line}",
+      "copiedFromNothing": "ohne Vorlage begonnen",
+      "openLine": "Vorlage {name} auf der ersten Seite von {subject} öffnen",
+      "openClass": "{subject} auf der Lehrplan-Tafel der {name} öffnen",
+      "met": "Nichts unter der Untergrenze.",
+      "without_one": "Ohne Kernkompetenz ({count})",
+      "without_other": "Ohne Kernkompetenz ({count})",
+      "notCarried_one": "Kein genutzter Block ({count})",
+      "notCarried_other": "Kein genutzter Block ({count})",
+      "notCarriedHint": "Diese Gesetzes-Kompetenzen haben Kernkompetenzen, aber kein Block, der hier unterrichtet wird, deckt eine davon ab.",
+      "outside": "{grade}. Schulstufe außerhalb der Stundentafel",
+      "noBlock": "noch von keinem Block abgedeckt",
+      "blockLeft": "{title} (weggelassen)",
+      "blockNotTaken": "{title} (Angebot, nicht genommen)",
+      "coveredBy": "abgedeckt nur durch: {blocks}",
+      "countWithout_one": "{count} Gesetzes-Kompetenz ohne Kernkompetenz",
+      "countWithout_other": "{count} Gesetzes-Kompetenzen ohne Kernkompetenz",
+      "countNotCarried_one": "{count} ohne genutzten Block",
+      "countNotCarried_other": "{count} ohne genutzten Block",
+      "countNotCarriedAlone_one": "{count} Gesetzes-Kompetenz ohne genutzten Block",
+      "countNotCarriedAlone_other": "{count} Gesetzes-Kompetenzen ohne genutzten Block",
+      "toCoverage": "Abdeckung",
+      "toCoverageOf": "Abdeckung {name}"
     }
   }
 }

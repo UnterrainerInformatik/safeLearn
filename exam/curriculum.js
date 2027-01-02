@@ -38,6 +38,7 @@ import { parsePageName } from "../material-names.js";
 import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, missingOf, ticksOf } from "./competences.js";
 import { currentClassOf, hasItemUse, hasOffered, itemUseOf, placesOf, setLineItemUse, useIn } from "./class-curriculum.js";
 import { defaultLineId, effectiveLine, followersOf, getLine, hasLines, layersNamed, linesOf, mayChangeLine, namedOwners } from "./lines.js";
+import { floorCountsOfLine } from "./floor.js";
 import { hasGrades } from "./course-scope.js";
 import { giveSubjectColours, subjectFamilies } from "./subject-colours.js";
 import { ConflictError, currentYear, ForbiddenError, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
@@ -510,6 +511,11 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * another grade than the one they are taught in, `{ id, block: { id, title, grade } }` with the first
  * such block. `fromOther` lists the competences taught in the grade and
  * required in another, `{ id, grade }` with the grade the regulation names.
+ *
+ * `floor` counts what is below the floor in the line shown
+ * (`legal-competence-floor`): `{ withoutCompetence, notCarried }`, the numbers
+ * of legal competences without a competence and of those whose competences
+ * no block the line uses covers (`floorOfLine`); null without a line.
  */
 export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, who = null, people = null } = {}) {
   const row = curriculumRow(db, id);
@@ -559,7 +565,7 @@ export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, 
   const courses = coursesUsing(db, id, scope, { currentOnly: true }).map((course) => ({ ...course, grade: gradeOfClass(course.className) }));
   // Its lesson plans by name and grade, each with the courses of the current year that chose it, as the grade's page lists them.
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({ ...forecast, courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }), count: coursesChoosing(db, forecast.id).length }));
-  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, ...shown, legalCompetences, competences, blocks, missing, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
+  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, ...shown, legalCompetences, competences, blocks, missing, told, floor: floorCountsOfLine(db, id, layer), forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
 }
 
 /**

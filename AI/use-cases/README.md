@@ -73,7 +73,7 @@ Where the instance differs today:
 
 - **Done with `curriculum-lines`:** KKs belong to a line and its owners, the school's standard holds none, and a block says in a line which KKs it covers; a tick on a page is accepted only for what its block covers.
 - **Done with `subject-blocks`:** a block can stand outside the school's standard as an offer; a line or a class takes offers and leaves blocks of the standard out, and a KK that no used block covers is told as missing.
-- **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the first page tells a KK no block covers and a KK only unused blocks cover, and the gradebook the coverage per GK, but no line is held to "at least one KK per GK".
+- **Done with `legal-competence-floor`:** the plan's side of the chain is checked. A line and a class's own planning are held to "at least one KK per GK, and a used block covers one of them"; the page Coverage lists what is below that floor over all subjects of a programme, the first page and the board count it, and nothing is refused. Still unchecked: what a class will have held and assessed by the end (the forecast, UC-M5). The first page still tells a single KK no block covers and a KK only unused blocks cover, and the gradebook the coverage per GK.
 
 Decided with it (2027-01-01): the link from a block to a KK lives in the
 teacher's line; the school's standard holds GKs and blocks and no KKs, the FV's
@@ -86,11 +86,12 @@ meet. All decisions and what is still open are in `gaps.md`.
 | Page | Address | Holds |
 |---|---|---|
 | Board | `/exam/programmes/<id>` (with `?line=<id>` a line), `/exam/classes/<id>/curriculum` | all subjects over ten semesters; the school, a line or one class; moving blocks, KKs and what a block covers, the line a class follows, prerequisites, key date |
+| Coverage | `/exam/programmes/<id>/coverage` | read-only: per subject the lines a class follows, the classes planned for themselves and, folded, the lines no class follows, each with its GKs without a KK and its GKs no used block covers |
 | Curriculum, first page | `/exam/curricula/<id>` | one subject over its grades: GKs, the KKs of the line chosen in the band, where the school teaches them, blocks by title; lines are created, copied and named here |
 | Curriculum, a grade | `/exam/curricula/<id>/grades/<n>` | blocks with their items, what each block covers in the line shown, ticks of KKs on pages, lesson plans of the grade |
 | Lesson plan | from the grade's page | the expected year as a row of lessons |
 | Lesson log | from the course | the dated lessons of one course, what was held |
 | Gradebook | from the course | columns, what each assesses, who is missing what |
 
-A teacher's happy path crosses five of these six. That is the first thing the
+A teacher's happy path crosses five of these seven; Coverage is the AV's and the FV's check, not a step of that path. That is the first thing the
 UI has to get a grip on.

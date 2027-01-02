@@ -19,6 +19,7 @@ import { itemUseOf, needsOf, needStates, pageTitle, placesOf, semesterLabel, set
 import { missingOf } from "../competences.js";
 import { ForbiddenError, InvalidInputError, NotFoundError, viennaToday } from "../classes.js";
 import { curriculumOfBlock } from "../curriculum.js";
+import { floorOfCurriculum, floorOfProgramme } from "../floor.js";
 import { classScope, identityOf } from "../gate.js";
 import { changeLineFrom, checkChangeDay, followLine, lineRow, mayChangeClass, moveLineChange, namedOwners, takeBackLineChange } from "../lines.js";
 import { compareLine } from "../takeover.js";
@@ -196,6 +197,30 @@ export function programmeTools(db, { tool, seen, directory }) {
       handler: async ({ programmeId }, req) => {
         const programme = getProgramme(db, programmeId, await classScope(db, req));
         return { ...programme, classes: programme.classes.map(({ id: classId, name, grade }) => ({ id: classId, name, grade })) };
+      },
+    }),
+    tool({
+      name: "check_competence_floor",
+      title: "Check the floor: at least one competence per legal competence",
+      description:
+        "Tells what is below the floor in the lines (German Vorlage) of a curriculum and in the classes planned for themselves. The floor: in every line, each legal competence (Gesetzes-Kompetenz) of the curriculum needs at least one competence (Kernkompetenz), and a block the line uses has to cover at least one of them. " +
+        "Name ONE of `programmeId` - every subject of that study programme, in the order of its table of lessons - or `curriculumId` - that curriculum alone; a call with neither or both is refused. " +
+        "Each curriculum answers `id`, `name`, `fullName`, `legalCompetences` (their number), `hasLine`, `lines` and `classes`. `lines` are its teachers' lines, the default line first: `id`, `name`, `owners`, `default`, `classes` (the classes that follow it, as far as you see them) and `followed` (whether any class follows it at all; a line nobody follows is a draft). " +
+        "`classes` are the classes planned for themselves in it today that have a class in the current school year, as far as you see them: `classId`, `name`, `lineId` (their own copy) and `copiedFrom`, the line the copy was made from. " +
+        "Each line and class carries the two findings, named apart: `withoutCompetence`, the legal competences under which it holds no competence (`id`, `number` such as 5.3, `name`, `grade`), and `notCarried`, the legal competences that have competences none of which a block in use covers, each with its `competences` (`id`, `label`, `name`) and per competence `blocks`: " +
+        "the blocks that cover it and are not used, with `reason` `left` (a block of the school's standard the line leaves out) or `notTaken` (an offered block it does not take); an empty `blocks` means no block covers that competence yet. One covered competence is enough: a legal competence with one carried and three missing competences is met. " +
+        "Called for a programme, each legal competence listed also says `outside`: the programme names no lessons of the subject in the grade the regulation names for it; and `summary` counts what is below the floor: `subjects`, `lines` (lines a class follows), `classes` (classes planned for themselves) and, apart, `unfollowedLines`. " +
+        "Use it to know when the work is done after entering a regulation (set_legal_competences) or building a line (set_competences, set_block_competences): both lists of the line are empty then. " +
+        "Being below the floor refuses nothing: such a line is still created, copied, followed and made the default line. The tool changes nothing, is computed now, and says nothing of what a class has held or assessed - that is get_class_curriculum, compare_class_line and the gradebook. For every teacher.",
+      inputSchema: {
+        programmeId: id("programme").optional().describe("A study programme (list_programmes): the floor over all its subjects. Not together with `curriculumId`."),
+        curriculumId: id("curriculum").optional().describe("One curriculum (list_curricula): its lines and the classes planned for themselves in it. Not together with `programmeId`."),
+      },
+      annotations: reads,
+      handler: async ({ programmeId, curriculumId }, req) => {
+        if ((programmeId === undefined) === (curriculumId === undefined)) throw new InvalidInputError("exam.errors.floor.which");
+        const who = await whoOf(req);
+        return programmeId !== undefined ? floorOfProgramme(db, programmeId, who, { people: address.people() }) : floorOfCurriculum(db, curriculumId, who, { people: address.people() });
       },
     }),
     tool({

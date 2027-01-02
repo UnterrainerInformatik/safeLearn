@@ -251,7 +251,8 @@
       "lessonLog": "Lesson log",
       "board": "Curriculum board",
       "seating": "Seating plan",
-      "calendar": "Calendar"
+      "calendar": "Calendar",
+      "coverage": "Coverage"
     },
     "categories": {
       "backToPool": "Back to the pool",
@@ -1194,6 +1195,9 @@
         "notInBlock": "Not in the block “{title}”: {page}. Nothing was changed.",
         "notTaken": "“{page}” is an offer in “{title}” that the class does not take: the line or the class takes it first.",
         "left": "The class leaves “{page}” out in “{title}”: the line or the class uses it again first."
+      },
+      "floor": {
+        "which": "Name either a study programme (programmeId) or a curriculum (curriculumId), not both and not neither."
       }
     },
     "frame": {
@@ -1636,7 +1640,8 @@
       "plan": "Lesson log",
       "forecast": "Lesson plan",
       "classCurriculum": "The class's curriculum",
-      "curriculumBoard": "Curriculum board"
+      "curriculumBoard": "Curriculum board",
+      "coverage": "Coverage"
     },
     "participant": {
       "candidate": "Matura candidate",
@@ -3948,6 +3953,58 @@
       "countLeft_one": "{count} left out",
       "countLeft_other": "{count} left out",
       "help": "A page or an online test is part of the standard in its block, or an offer. With a line shown, each brick says whether that line uses it; who may change the line takes an offer, gives it back, leaves a page out or uses it again. All of it stands in the brick's menu, which the menu key or Shift+F10 opens too."
+    },
+    "floor": {
+      "what": "This page checks the floor in every line and in every class planned for itself: each legal competence needs at least one competence there, and a block that is taught there has to cover one of them. It says nothing of what a class has held or assessed.",
+      "toBoard": "Curriculum board of {name}",
+      "summaryNone": "Nothing is below the floor.",
+      "summaryNoneTaught": "Nothing a class follows is below the floor.",
+      "summaryBelow": "Below the floor: {parts}.",
+      "summarySubjects_one": "{count} subject",
+      "summarySubjects_other": "{count} subjects",
+      "summaryLines_one": "{count} line a class follows",
+      "summaryLines_other": "{count} lines a class follows",
+      "summaryClasses_one": "{count} class planned for itself",
+      "summaryClasses_other": "{count} classes planned for themselves",
+      "summaryUnfollowed_one": "And {count} line no class follows.",
+      "summaryUnfollowed_other": "And {count} lines no class follows.",
+      "noSubjects": "This programme has no subjects yet.",
+      "noLine": "This subject has no line yet. Competences belong to a line, so there is nothing to check.",
+      "noLegal": "No legal competence entered yet.",
+      "followedHeading": "Lines a class follows",
+      "ownHeading": "Classes planned for themselves",
+      "noFollowed": "No class follows a line of this subject.",
+      "unfollowed_one": "{count} line no class follows",
+      "unfollowed_other": "{count} lines no class follows",
+      "unfollowedBelow": "{count} of them below the floor",
+      "unfollowedMet": "none below the floor",
+      "defaultTag": "Default line",
+      "ownersOf": "Owners: {owners}",
+      "classesOf": "Classes: {classes}",
+      "classesHidden": "followed by classes you do not see",
+      "copiedFrom": "copied from {line}",
+      "copiedFromNothing": "started without a line",
+      "openLine": "Open the line {name} on the first page of {subject}",
+      "openClass": "Open {subject} on the curriculum board of {name}",
+      "met": "Nothing below the floor.",
+      "without_one": "Without a competence ({count})",
+      "without_other": "Without a competence ({count})",
+      "notCarried_one": "No block in use ({count})",
+      "notCarried_other": "No block in use ({count})",
+      "notCarriedHint": "These legal competences have competences, but no block that is taught here covers one of them.",
+      "outside": "grade {grade} is outside the table of lessons",
+      "noBlock": "covered by no block yet",
+      "blockLeft": "{title} (left out)",
+      "blockNotTaken": "{title} (offer, not taken)",
+      "coveredBy": "covered only by: {blocks}",
+      "countWithout_one": "{count} legal competence without a competence",
+      "countWithout_other": "{count} legal competences without a competence",
+      "countNotCarried_one": "{count} without a block in use",
+      "countNotCarried_other": "{count} without a block in use",
+      "countNotCarriedAlone_one": "{count} legal competence without a block in use",
+      "countNotCarriedAlone_other": "{count} legal competences without a block in use",
+      "toCoverage": "Coverage",
+      "toCoverageOf": "Coverage of {name}"
     }
   }
 }

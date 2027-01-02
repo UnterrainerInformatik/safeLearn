@@ -181,7 +181,8 @@ function hasPeriods(db) {
  * The entries of the Planning list (planning-names-and-tabs D2): the course's
  * curriculum, the lesson plan it chose (left out while it chose none,
  * several-lesson-plans D5), the course's lesson log and the board of the
- * class's curriculum or of the school's standard; the list of curricula
+ * class's curriculum or of the school's standard, and Coverage of that
+ * programme (`legal-competence-floor`); the list of curricula
  * where no course with a curriculum is chosen. `pages` are the `current`
  * names that mark an entry.
  */
@@ -194,6 +195,9 @@ function planningEntries(db, { year, klass, course }, t) {
   // standard of the first programme otherwise; left out while the school has entered no programme.
   const first = listProgrammes(db)[0] ?? null;
   const board = klass && programmeOfClass(db, klass.name) ? `/exam/classes/${klass.id}/curriculum` : first ? `/exam/programmes/${first.id}` : null;
+  // Coverage (`legal-competence-floor`): what is below the floor in the chosen class's programme, else in the first one; left out without a programme.
+  const programme = (klass && programmeOfClass(db, klass.name)) || first;
+  const coverage = programme ? `/exam/programmes/${programme.id}/coverage${keep}` : null;
   return [
     {
       name: "curriculum",
@@ -205,6 +209,7 @@ function planningEntries(db, { year, klass, course }, t) {
     forecastId && { name: "lesson-plan", label: t("exam.bar.lessonPlan"), href: `/exam/forecasts/${forecastId}${keep}`, pages: ["forecast"] },
     course && hasPeriods(db) && { name: "lesson-log", label: t("exam.bar.lessonLog"), href: `/exam/courses/${course.id}/plan`, pages: ["plan"] },
     board && { name: "board", label: t("exam.bar.board"), href: board, pages: ["board"] },
+    coverage && { name: "coverage", label: t("exam.bar.coverage"), href: coverage, pages: ["coverage"] },
   ].filter(Boolean);
 }
 
@@ -228,7 +233,7 @@ function miscEntries({ year, klass, course }, t, { photos, query }) {
  *
  * `current` names the page shown when it is one of the tabs (`gradebook`,
  * `tests`, `pool`) or an entry of the lists (`curriculum`, `forecast`,
- * `plan`, `board`, `calendar`, `photos`); the choices on `pool`, `tests`, `scale` and
+ * `plan`, `board`, `coverage`, `calendar`, `photos`); the choices on `pool`, `tests`, `scale` and
  * `photos` stay on that page. `page` is the page's own name, shown on the
  * phone's line when no tab or entry is current. `t`
  * speaks the reader's language. `photos` offers the photo import, to a

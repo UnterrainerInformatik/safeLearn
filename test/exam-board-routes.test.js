@@ -16,10 +16,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { refusalStatus } from "../exam/actions.js";
-import { createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
-import { addCompetence, addLegalCompetence } from "../exam/competences.js";
+import { cohortOf, createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
+import { addCompetence, addLegalCompetence, removeCompetence, setCover } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum, getCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
+import { createLine, cutLoose, followLine } from "../exam/lines.js";
 import { setProgramme } from "../exam/programmes.js";
 import { parsePeriods } from "../exam/client/periods.js";
 import { examTools } from "../exam/mcp-tools/index.js";
@@ -897,5 +898,96 @@ describe("programmes and a class's curriculum over MCP (mcp-planning-tools)", ()
     for (const name of ["set_competences", "set_line_block", "update_line", "delete_line"]) assert.match(tools.get(name).description, /owner/i, name);
     for (const name of ["set_block_competences", "set_competence_ticks"]) assert.match(tools.get(name).description, /line/i, name);
     for (const name of ["get_class_curriculum", "set_class_block"]) assert.match(tools.get(name).description, /WS|SS/, name);
+  });
+});
+
+describe("the floor: Coverage of a programme and the tool check_competence_floor (legal-competence-floor)", () => {
+  /** The school with the line `Maier`, a copy of `Standard` that holds nothing under a second legal competence `5.1`; `5bhif` is planned for itself. */
+  async function floorSchool() {
+    const made = school();
+    const second = addLegalCompetence(db, made.curriculum.id, { grade: 5, name: "Nebenläufigkeit" });
+    const carried = addCompetence(db, made.line, { name: "Threads synchronisieren", legalId: second });
+    setCover(db, made.line, made.blocks.threads, carried, true);
+    const maier = createLine(db, made.curriculum.id, { name: "Maier", copyOf: made.line }, { username: "tdent" });
+    removeCompetence(db, maier, carried);
+    followLine(db, cohortOf("5ahif", made.year), made.curriculum.id, maier, {}, { username: "tdent" });
+    const own = cutLoose(db, cohortOf("5bhif", made.year), made.curriculum.id, { username: "tother" }).lineId;
+    return { ...made, second, maier, own };
+  }
+  const numbers = (list) => list.map((legal) => legal.number);
+
+  test("every teacher reads the page's data with every line; a class they do not see is told nowhere; a student is refused; nothing is written", async () => {
+    const made = await floorSchool();
+    const url = `/programmes/${made.programme}/coverage`;
+    const before = db.prepare("SELECT (SELECT COUNT(*) FROM line) AS lines, (SELECT COUNT(*) FROM line_competence) AS held, (SELECT COUNT(*) FROM class_line) AS follows").get();
+    const read = await call("get", url);
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.json.programme, { id: made.programme, name: "Informatik", code: "hif" });
+    assert.deepEqual(read.json.programmes.map((each) => each.name), ["Informatik"]);
+    const [wmc] = read.json.subjects;
+    assert.deepEqual([wmc.name, wmc.fullName, wmc.legalCompetences, wmc.hasLine, wmc.lessons], ["WMC", "Web- und Mobile-Computing", 2, true, [0, 0, 0, 3, 3]]);
+    assert.deepEqual(
+      wmc.lines.map((line) => [line.name, line.default, line.followed, line.classes.map((each) => each.name), numbers(line.withoutCompetence), numbers(line.notCarried)]),
+      [
+        ["Standard", true, false, [], [], []],
+        ["Maier", false, true, ["5ahif"], ["5.1"], []],
+      ]
+    );
+    assert.equal(wmc.lines[1].withoutCompetence[0].outside, false);
+    // The teacher sees 5ahif alone: 5bhif, planned for itself, is not listed and not counted.
+    assert.deepEqual([wmc.classes, read.json.summary], [[], { subjects: 1, lines: 1, classes: 0, unfollowedLines: 0 }]);
+    // The colleague sees both classes, an admin every class.
+    for (const who of [people.otherTeacher, people.admin]) {
+      const theirs = (await call("get", url, undefined, as(who))).json;
+      assert.deepEqual(theirs.subjects[0].classes.map((each) => [each.name, each.lineId, each.copiedFrom.name, numbers(each.withoutCompetence)]), [["5bhif", made.own, "Standard", []]]);
+      assert.deepEqual(theirs.summary, { subjects: 1, lines: 1, classes: 0, unfollowedLines: 0 });
+    }
+    assert.equal((await call("get", url, undefined, as(people.student))).status, 403);
+    assert.equal((await call("get", "/programmes/999/coverage")).status, 404);
+    for (const method of ["post", "put", "patch", "delete"]) assert.equal((await call(method, url, {})).status, 404, `no ${method} on the page's data`);
+    assert.deepEqual(db.prepare("SELECT (SELECT COUNT(*) FROM line) AS lines, (SELECT COUNT(*) FROM line_competence) AS held, (SELECT COUNT(*) FROM class_line) AS follows").get(), before, "nothing was written");
+  });
+
+  test("the first page and the board answer the two counts of the line shown", async () => {
+    const made = await floorSchool();
+    const first = (line) => call("get", `/curricula/${made.curriculum.id}/subject?line=${line}`);
+    assert.deepEqual((await first(made.maier)).json.floor, { withoutCompetence: 1, notCarried: 0 });
+    assert.deepEqual((await first(made.line)).json.floor, { withoutCompetence: 0, notCarried: 0 });
+    assert.deepEqual((await call("get", `/programmes/${made.programme}/lines/${made.maier}/board`)).json.subjects[0].floor, { withoutCompetence: 1, notCarried: 0 });
+    assert.deepEqual((await call("get", `/classes/${made.a.id}/curriculum`)).json.subjects[0].floor, { withoutCompetence: 1, notCarried: 0 });
+    assert.equal((await call("get", `/programmes/${made.programme}/board`)).json.subjects[0].floor, null, "the school's standard shows no count");
+  });
+
+  test("check_competence_floor answers a programme and one curriculum as the page does, is refused for neither, for both and for a student, and changes nothing", async () => {
+    const made = await floorSchool();
+    const forProgramme = await tool("check_competence_floor", { programmeId: made.programme });
+    const { programmes, ...page } = (await call("get", `/programmes/${made.programme}/coverage`)).json;
+    assert.deepEqual(forProgramme, page, "the tool and the page read one derivation");
+    assert.equal(programmes.length, 1);
+    const maier = forProgramme.subjects[0].lines.find((line) => line.name === "Maier");
+    assert.deepEqual([numbers(maier.withoutCompetence), maier.notCarried, maier.owners.map((owner) => owner.username), maier.followed], [["5.1"], [], ["tdent"], true]);
+
+    const one = await tool("check_competence_floor", { curriculumId: made.curriculum.id });
+    assert.deepEqual([one.id, one.name, one.legalCompetences, one.hasLine, one.lines.map((line) => line.name), one.classes], [made.curriculum.id, "WMC", 2, true, ["Standard", "Maier"], []]);
+    assert.equal("summary" in one, false);
+    assert.deepEqual((await tool("check_competence_floor", { curriculumId: made.curriculum.id }, people.otherTeacher)).classes.map((each) => each.name), ["5bhif"], "the classes the caller sees");
+
+    // Done: once the line holds a competence under 5.1 that a used block covers, both lists are empty.
+    const added = addCompetence(db, made.maier, { name: "Threads absichern", legalId: made.second });
+    assert.deepEqual((await tool("check_competence_floor", { curriculumId: made.curriculum.id })).lines[1].notCarried.map((each) => [each.number, each.competences.map((competence) => [competence.label, competence.blocks])]), [["5.1", [["5.1.1", []]]]], "a competence no block covers yet");
+    setCover(db, made.maier, made.blocks.threads, added, true);
+    const done = (await tool("check_competence_floor", { curriculumId: made.curriculum.id })).lines[1];
+    assert.deepEqual([done.withoutCompetence, done.notCarried], [[], []]);
+
+    for (const args of [{}, { programmeId: made.programme, curriculumId: made.curriculum.id }]) {
+      const refused = await tool("check_competence_floor", args);
+      assert.match(refused.refused, /programmeId.*curriculumId/, "the refusal says what to name");
+    }
+    assert.ok((await tool("check_competence_floor", { programmeId: made.programme }, people.student)).refused, "a student is refused");
+    const described = examTools(db, { periods }).find((each) => each.name === "check_competence_floor");
+    assert.deepEqual([described.annotations.readOnlyHint, described.annotations.destructiveHint], [true, false]);
+    assert.match(described.description, /at least one competence/);
+    assert.match(described.description, /refuses nothing/);
+    assert.match(described.description, /says nothing of what a class has held or assessed/);
   });
 });

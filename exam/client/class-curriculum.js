@@ -42,6 +42,7 @@ import "./date-input.js";
 import { enableGridDrag } from "./grid-drag.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
+import { coverageHref, floorCountLine } from "./floor.js";
 
 const GRADES = [1, 2, 3, 4, 5];
 const COLUMNS = GRADES.flatMap((grade) => [1, 2].map((semester) => ({ grade, semester })));
@@ -704,6 +705,8 @@ class ClassCurriculumView extends ExamElement {
         button({ label: t("exam.board.today"), disabled: !this.klass || (data.date ?? data.today) === data.today, "data-focus": "today", action: () => ((this.date = null), this.refresh()) })
       ),
       h("div", { class: "sl-exam-board-tool", role: "group", "aria-label": t("exam.board.fillShows") }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.fillShows")), h("div", { class: "sl-exam-switch sl-exam-board-fill" }, fill("held", t("exam.board.held")), fill("assessed", t("exam.board.assessed")))),
+      // The way to what is below the floor over the programme's subjects (`legal-competence-floor`).
+      h("a", { class: "sl-exam-board-to-coverage", href: coverageHref(data.programme.id) }, t("exam.floor.toCoverage")),
       this.klass ? null : h("p", { class: "sl-exam-quiet sl-exam-board-no-calendar" }, this.line ? t("exam.board.noCalendarLine") : t("exam.board.noCalendar"))
     );
   }
@@ -1899,6 +1902,8 @@ class ClassCurriculumView extends ExamElement {
       h("p", {}, h("a", { href: `/exam/curricula/${subject.curriculumId}${barQuery()}` }, t("exam.board.openCurriculum", { name: subject.name }))),
       this.klass ? this.openList(subject) : null,
       this.missingList(subject),
+      // What is below the floor in the layer shown, above the legal competences (`legal-competence-floor`); none for the school's standard.
+      this.school ? null : floorCountLine(subject.floor, [this.data.programme]),
       h("h3", {}, `${t("exam.board.legalCompetences")} (${subject.legalCompetences.length})`),
       subject.legalCompetences.length === 0 && !without
         ? h("p", { class: "sl-exam-quiet" }, t("exam.board.legalNone"))

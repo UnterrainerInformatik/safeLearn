@@ -452,6 +452,9 @@ describe("the endpoint", () => {
       for (const name of ["delete_line", "set_class_line", "set_competences"]) assert.ok(undone.includes(name), `${name} cannot be undone`);
       // A change of line with a day (line-takeover): the comparison only reads, the corrections change data, and taking a change back cannot be undone.
       assert.ok(reading.includes("compare_class_line"));
+      // The floor (legal-competence-floor): the tool only reads, and the instructions say what it checks and what it does not.
+      assert.ok(reading.includes("check_competence_floor") && !changing.includes("check_competence_floor"));
+      assert.match(instructions, /The floor: in every line, each legal competence needs at least one competence[^\n]*check_competence_floor[^\n]*refuses nothing[^\n]*says nothing of what a class has held or assessed/);
       for (const name of ["move_class_line_change", "take_back_class_line_change"]) assert.ok(changing.includes(name), `${name} changes data`);
       assert.ok(undone.includes("take_back_class_line_change") && !undone.includes("move_class_line_change"));
       assert.match(instructions, /A class's line holds from a day[^\n]*compare_class_line first/);

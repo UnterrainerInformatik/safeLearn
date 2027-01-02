@@ -28,6 +28,7 @@ import { classesOfCohort, cohortOf, ConflictError, currentYear, dateParam, getCo
 import { boardGrades, columnOf, dayBefore, itemUseOf, needsOf, needStates, pageTitle, placesOf, teachesIn } from "./class-curriculum.js";
 import { moveBlock } from "./curriculum.js";
 import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, missingOf } from "./competences.js";
+import { floorCountsOfLine } from "./floor.js";
 import { assessedUntil } from "./gradebook.js";
 import { classLineOf, defaultLineId, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines, stretchesOf } from "./lines.js";
 import { hasDoneEarlier, hasNotDone } from "./planned-setup.js";
@@ -196,7 +197,9 @@ const namedLine = (line, people) => (line ? { ...line, owners: namedOwners(line.
  * the school's standard every offered block. Each is told as a block is,
  * with `used: false`. `missing` are the competences no block the layer uses
  * covers (`missingOf`); each of them says so among `competences` too, with
- * the blocks that would cover it.
+ * the blocks that would cover it. `floor` counts the legal competences below
+ * the floor in the layer (`floorCountsOfLine`), null for the school's
+ * standard.
  */
 function subjectOf(db, subject, lineId, key, familyOf, people) {
   const id = subject.curriculumId;
@@ -267,6 +270,8 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
     left: told.filter((block) => !block.used && !block.offered),
     offers: told.filter((block) => !block.used && block.offered),
     missing,
+    // What is below the floor in the layer shown (`legal-competence-floor`); the school's standard holds no competence and is held to none.
+    floor: floorCountsOfLine(db, id, lineId),
     legalCompetences,
     competences: competences.map((competence) => {
       const blockIds = carriers.get(competence.id) ?? [];
