@@ -13,9 +13,9 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 - After a full run that has finished: rewrite "Last full run" (date, counts, failures) and empty "Changes since". The names may be forgotten once a full run has gone through after them.
 - A run that is still going or was stopped does not count: then the list stays.
 
-**Last full run:** 2027-01-02, after coverage-forecast (commit `63f8991`), with `TMPDIR` on disk: 3020 of 3020, nothing failed or cancelled. Unit 2185/2185, exam module 429/429, browser 381/381, without identity provider 25/25. It covered `coverage-forecast`. The run before: 2027-01-02 after legal-competence-floor (`98eb055`), 2988 of 2988. The unit report of `test/exam-gradebook.test.js` is cut off in some runs (2026-12-29: 1861 instead of 1892, the file alone 110/110; suspected: `--test-force-exit` in `tools/test-run.mjs`), so compare the counts with the last run, not only the exit code. A run of 43 min does not fit one Bash call (limit 10 min): start it detached (`setsid nohup sh -c 'npm test > log 2>&1; echo "exit $?" > done'`) and wait for the `done` file.
+**Last full run:** 2027-01-02, after two-regulations (commit `d98792d`), with `TMPDIR` on disk: 3044 of 3044, nothing failed or cancelled. Unit 2201/2201, exam module 429/429, browser 389/389, without identity provider 25/25. It covered `two-regulations`. The run before: 2027-01-02 after coverage-forecast (`63f8991`), 3020 of 3020. The unit report of `test/exam-gradebook.test.js` is cut off in some runs (2026-12-29: 1861 instead of 1892, the file alone 110/110; suspected: `--test-force-exit` in `tools/test-run.mjs`), so compare the counts with the last run, not only the exit code. A run of 43 min does not fit one Bash call (limit 10 min): start it detached (`setsid nohup sh -c 'npm test > log 2>&1; echo "exit $?" > done'`) and wait for the `done` file.
 
-**Changes since (no full run yet):** `two-regulations` (2027-01-02).
+**Changes since (no full run yet):** none.
 
 Used for the question before a full run in [[test-runs-targeted-first]].
 

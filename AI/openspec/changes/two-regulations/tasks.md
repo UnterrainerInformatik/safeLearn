@@ -54,7 +54,7 @@
 
 - [x] 8.1 `AI/use-cases/`: UC-F1 ("Today" and "Missing"), UC-F2, the layers and words in `README.md`, `gaps.md` (gap 7 closed, what stays of gap 8, the open question "Versions of the regulation" answered with lines per regulation)
 - [x] 8.2 `AI/architecture.md`, `docs-exam-module.md`; the heads of the modules touched
-- [ ] 8.3 Run the unit tests and the browser groups of the curriculum, the board, Coverage and the gradebook; add `two-regulations` to `AI/memory/test-full-run-state.md`; ask Gerald before a full `npm test`, and recommend it: the change touches migrations and shared readers
+- [x] 8.3 Run the unit tests and the browser groups of the curriculum, the board, Coverage and the gradebook; add `two-regulations` to `AI/memory/test-full-run-state.md`; ask Gerald before a full `npm test`, and recommend it: the change touches migrations and shared readers
 - [x] 8.4 `openspec validate two-regulations --strict`
 
 ## 9. Rollout
