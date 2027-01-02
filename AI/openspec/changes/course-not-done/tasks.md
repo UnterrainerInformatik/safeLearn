@@ -54,5 +54,5 @@
 
 ## 9. Rollout
 
-- [ ] 9.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
-- [ ] 9.2 On htl.dev, over MCP: read the lesson log of one course and the board of one class and compare with before the deploy (nothing marked as not done, the same numbers of what is not planned yet and of what is held)
+- [x] 9.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 9.2 On htl.dev, over MCP: read the lesson log of one course and the board of one class and compare with before the deploy (nothing marked as not done, the same numbers of what is not planned yet and of what is held)
