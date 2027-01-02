@@ -119,13 +119,13 @@ Moving the day SHALL change nothing else. Taking the change back SHALL remove th
 
 For a class, a curriculum of its programme, a line of that curriculum and a day, a comparison SHALL be told: for the last change of the class's line with its line and day, and for any teachers' line and any day a change would accept, before the change is made. It SHALL be computed when it is shown, SHALL be stored nowhere, and SHALL change nothing.
 
-Per legal competence of the curriculum (`competences`) it SHALL tell:
+Per legal competence of the regulation the compared line belongs to (`regulations`) it SHALL tell, a legal competence of an earlier line's regulation counting for its counterpart there ("Two regulations meet in the legal competences they share"):
 
 - what the class **had**: the competences the class's lines before the day held under that legal competence, each with whether it was assessed for the class by a gradebook column dated before the day, read by the line of the stretch the column's day lies in;
 - what the line **expects**: the line's competences under that legal competence, each as **assessed** when the class was assessed in that same competence before the day, as **ahead** when the line teaches it in a semester that is not over for the class on the day, and as **open** otherwise;
 - whether the legal competence is **covered** so far: whether any competence under it was assessed for the class before the day.
 
-Competences without a legal competence SHALL be told in a group of their own. Per block it SHALL tell, counting the pages and online tests the compared line uses (`block-page-offers`, "A line takes an offer and leaves a page out") without those the class did not do on purpose (`course-not-done`):
+Competences without a legal competence, and those whose legal competence has no counterpart, SHALL be told in a group of their own. Per block it SHALL tell, counting the pages and online tests the compared line uses (`block-page-offers`, "A line takes an offer and leaves a page out") without those the class did not do on purpose (`course-not-done`):
 
 - **open**: the blocks the line teaches in a semester that is over for the class on the day, of which the class has not held every page and online test the line uses, with the numbers;
 - **held already**: the blocks the line teaches in a semester that is not over on the day, of which the class has held every page and online test the line uses;
@@ -173,3 +173,8 @@ Held and assessed SHALL be read as the board of a class reads them (`class-curri
 
 - **WHEN** a student asks for the comparison of their class
 - **THEN** the request is refused
+
+#### Scenario: From one regulation to the other
+
+- **WHEN** `1BHIF` was assessed in `2.1.1` under a line of the first regulation, and a line from 2028 on is compared for it, where the copy of `2.1` is `2.3`
+- **THEN** `2.3` tells `2.1.1` as had and assessed, and the legal competence as covered
