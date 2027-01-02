@@ -1531,7 +1531,7 @@ describe("every tool", () => {
     );
     // Study programmes and the class's layer (class-curriculum): three read, the writes that replace a whole say so, and taking a block in for one course is gone.
     const hints = (name) => (({ readOnlyHint, destructiveHint, idempotentHint }) => [readOnlyHint, destructiveHint, idempotentHint ?? false])(tools.find((tool) => tool.name === name)?.annotations ?? {});
-    for (const name of ["list_programmes", "get_programme", "get_class_curriculum", "list_lines", "compare_class_line", "check_competence_floor"]) assert.deepEqual(hints(name).slice(0, 2), [true, false], name);
+    for (const name of ["list_programmes", "get_programme", "get_class_curriculum", "list_lines", "compare_class_line", "check_competence_floor", "check_coverage_forecast"]) assert.deepEqual(hints(name).slice(0, 2), [true, false], name);
     // A change of line with a day (line-takeover): moving the day changes data, taking the change back cannot be undone.
     assert.deepEqual(hints("move_class_line_change"), [false, false, true]);
     assert.deepEqual(hints("take_back_class_line_change").slice(0, 2), [false, true]);

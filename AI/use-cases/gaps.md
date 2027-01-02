@@ -17,7 +17,7 @@
 - **A block usually covers several KKs.** "One" is only the floor of KKs under a GK. What a block can at most propose is a set of links to KKs, not a single KK.
 - **The FV proposes blocks and KKs** (and with them which block covers which KK): that is the FV's template.
 - **Today's KKs of `WMC` are the FV's first proposal for `WMC`.**
-- **The AV is told** when a GK has no KK in a line (done with `legal-competence-floor`, as a page the AV opens), and when a class will not have covered a GK by the end (open, UC-M5): as a warning during the year, while something can still be done, not at the end of grade 5.
+- **The AV is told** when a GK has no KK in a line (done with `legal-competence-floor`, as a page the AV opens), and when a class will not have covered a GK by the end (done with `coverage-forecast`, 2027-01-02, UC-M5, on the same page; no message is sent): as a warning during the year, while something can still be done, not at the end of grade 5.
 - **A class follows its line until it is planned anew for itself; from then on it holds a copy.** A class in which nothing had to be replanned out of turn follows the teacher's line and every change of it. The first change made for that class alone cuts it loose: it then holds its own copy, and later changes of the line do not reach it; such a class is rebuilt by hand, or by an LLM over MCP. This is how Gerald works today. It is not the class layer of `class-curriculum`, which stores single departures and keeps following in everything else.
 - **No Lehrstoffverteilung is handed in** at this school; the candidate is dropped.
 - **Team teaching:** the teachers agree on one line, possibly a new one made for that year. A line can have several owners (Gerald and Franz made theirs that way; Gerald teaches on with the result).
@@ -39,7 +39,7 @@ each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
 8. **No guided redistribution of KKs after a new regulation** (UC-F1).
 9. **The board shows GKs only through blocks** (UC-F2).
 10. **A lesson plan does not follow the class's layer** (UC-T2, UC-O4).
-11. **"What is missing" is told in four places** (UC-T5).
+11. **"What is missing" is told in four places** (UC-T5). `coverage-forecast` (2027-01-02) adds the view per GK, told the same on Coverage, on the board and in the lesson log; the one list of everything a teacher still has to do in a class is still missing.
 12. **Five pages for one path** (README, "Pages").
 13. **Students have no view over all their subjects** (UC-S3): matter, tests and due dates stand course by course, and there is no list of what comes next.
 14. **Students are told no progress** (UC-S1, UC-S3): neither the class's (by decision: the students' plan never tells what is held) nor their own (read, handed in, assessed per KK).
@@ -54,7 +54,7 @@ start date on a class.
 ## Open questions for Gerald
 
 - ~~Cut loose, and back~~ Answered with `curriculum-lines`: the class says "eigene Planung seit ..., kopiert von ...", marks what it words differently and what only it holds, and can be put back onto a line after being told what it loses.
-- **Other subjects step in:** when a class will not cover a GK of one subject, can a block of another subject cover it? That is a link across subjects that nothing holds today.
+- **Other subjects step in:** when a class will not cover a GK of one subject, can a block of another subject cover it? That is a link across subjects that nothing holds today. The forecast (`coverage-forecast`) tells the GK as not taught any more and says nothing of other subjects.
 - ~~Vertiefungen: part of a block or a block of its own~~ Answered (Gerald, 2027-01-01): **a deepening is part of a block**, pages of it, not a block of its own. In `WMC` grade 4 every deepening (`JPA` "In Depth", `GraphQL`, `Kubernetes` "Complex Deployment") ticks only what another page of its block ticks too, so leaving it out loses no KK; and a block left out for one class would cut that class loose from its line, which UC-M3 does not want. The rule of thumb: if leaving it out changes which KKs are covered, it is a block (`subject-blocks`); if not, it is pages. Both ends are answered with `course-not-done` (2027-01-02): a course marks a page or an online test as "not done, on purpose" beside "done earlier" - decided during the year, for that course alone, the class keeps its line, nothing counts as held or covered -, and a deepening known as optional beforehand is an offer in its block (`block-page-offers`), which the lesson log's panel names "Angebot" where it is planned.
 - ~~What becomes of the ticks on pages~~ Answered with `curriculum-lines`: they stay as a detail below the link, per line, and only for what the block covers.
 - ~~Offers and what is owed~~ Answered with `block-page-offers` (Gerald, 2027-01-02): what a course owes in KKs is what the blocks of its line cover (`curriculum-lines`), whatever pages it plans. For "what is missing" as matter, only the pages and online tests the line uses count - the standard without what it leaves out, and the offers it takes: as not planned yet, in "held" on the board, in a takeover's comparison, for graded work and test slides. The course's mark "not done, on purpose" (UC-M3) is `course-not-done` (2027-01-02): it changes nothing of what is owed.

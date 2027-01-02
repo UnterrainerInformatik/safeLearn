@@ -5,7 +5,8 @@
  * curriculum, the board of a programme for the school's standard, for a line
  * and for a class, and the writes of a line's and a class's planning and of
  * the needs, and the page Coverage of a programme with its data
- * (`legal-competence-floor`), which every teacher reads and nothing writes.
+ * (`legal-competence-floor`) and the coverage forecast of its classes
+ * (`coverage-forecast`), which every teacher reads and nothing writes.
  *
  * The gates are here and nowhere else (class-curriculum design 6, 7,
  * curriculum-lines design 6): the school's standard, the programmes, the
@@ -26,6 +27,7 @@ import { boardClass, boardOf, coursesOfCohort, layerRights, refusePastSemester, 
 import { placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, setLineItemUse, withBlockNeedsChange } from "./class-curriculum.js";
 import { asRefusal, ForbiddenError, InvalidInputError, NotFoundError, viennaToday, visibleRecord } from "./classes.js";
 import { addCompetence, carriersOf, competencesOf, coversOf, curriculumOfCompetence, missingOf, removeCompetence, setBlockCompetences, setCover, updateCompetence } from "./competences.js";
+import { forecastOfClass, forecastOfProgramme } from "./coverage-forecast.js";
 import { blockOf, curriculumOfBlock, moveBlock, setBlockOffered } from "./curriculum.js";
 import { floorOfProgramme } from "./floor.js";
 import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
@@ -66,7 +68,7 @@ function idOf(value) {
 /** The key date of a request: an ISO date of its query, or null for today. */
 const dateOf = (req) => (typeof req.query?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) && !Number.isNaN(Date.parse(req.query.date)) ? req.query.date : null);
 
-export function registerBoardRoutes(router, { db, handle, startPage, undo = createUndoStore(), clock, directory = heldDirectory }) {
+export function registerBoardRoutes(router, { db, handle, startPage, periods = [], undo = createUndoStore(), clock, directory = heldDirectory }) {
   const api = (method, path, fn, gate = requireTeacher) =>
     router[method](
       `/api${path}`,
@@ -86,6 +88,8 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
   const whoOf = async (req) => ({ admin: await actsAsAdmin(req), username: identityOf(req), scope: await classScope(db, req) });
   const onPage = (req) => ({ username: identityOf(req), via: "page" });
   const people = () => directory().people;
+  /** What the coverage forecast is told by: the school's periods and now. */
+  const forecastAt = () => ({ periods, ...(clock ? { at: clock() } : {}) });
   const todayOf = () => viennaToday(clock ? clock() : undefined);
 
   // ---------------------------------------------------------------- programmes
@@ -104,11 +108,21 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     return offerUndo(undo, req, res, withProgrammeChange(db, id, () => deleteProgramme(db, id)), { kind: "programme", id, admin: true });
   });
 
-  // What is below the floor over the programme's subjects (`legal-competence-floor`): every teacher reads it, nothing writes.
-  api("get", "/programmes/:id/coverage", async (req) => ({
-    ...floorOfProgramme(db, idOf(req.params.id), await whoOf(req), { people: people() }),
-    programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })),
-  }));
+  // What is below the floor over the programme's subjects (`legal-competence-floor`) and what its classes cover this year (`coverage-forecast`): every teacher reads it, nothing writes.
+  api("get", "/programmes/:id/coverage", async (req) => {
+    const id = idOf(req.params.id);
+    const who = await whoOf(req);
+    return {
+      ...floorOfProgramme(db, id, who, { people: people() }),
+      forecast: forecastOfProgramme(db, id, who, forecastAt()),
+      programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })),
+    };
+  });
+  // One class's forecast, of `?curriculumId=` alone when sent: the subject's sheet on its board and its lesson logs read it.
+  api("get", "/classes/:id/coverage-forecast", async (req) => {
+    const classId = visibleRecord(db, await classScope(db, req), "class", idOf(req.params.id));
+    return forecastOfClass(db, classId, { ...forecastAt(), curriculumId: req.query?.curriculumId === undefined ? null : idOf(req.query.curriculumId) });
+  });
 
   // ------------------------------------------------------------------ lines
 

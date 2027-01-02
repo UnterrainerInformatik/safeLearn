@@ -20,6 +20,7 @@ import { cohortOf, createClass, createCourse, createYear, setCurrentYear, update
 import { addCompetence, addLegalCompetence, removeCompetence, setCover } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum, getCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
+import { createForecast } from "../exam/forecast.js";
 import { createLine, cutLoose, followLine } from "../exam/lines.js";
 import { setProgramme } from "../exam/programmes.js";
 import { parsePeriods } from "../exam/client/periods.js";
@@ -961,9 +962,10 @@ describe("the floor: Coverage of a programme and the tool check_competence_floor
   test("check_competence_floor answers a programme and one curriculum as the page does, is refused for neither, for both and for a student, and changes nothing", async () => {
     const made = await floorSchool();
     const forProgramme = await tool("check_competence_floor", { programmeId: made.programme });
-    const { programmes, ...page } = (await call("get", `/programmes/${made.programme}/coverage`)).json;
+    const { programmes, forecast, ...page } = (await call("get", `/programmes/${made.programme}/coverage`)).json;
     assert.deepEqual(forProgramme, page, "the tool and the page read one derivation");
     assert.equal(programmes.length, 1);
+    assert.ok(forecast.classes.length > 0, "the forecast of the classes is the page's, and told by a tool of its own");
     const maier = forProgramme.subjects[0].lines.find((line) => line.name === "Maier");
     assert.deepEqual([numbers(maier.withoutCompetence), maier.notCarried, maier.owners.map((owner) => owner.username), maier.followed], [["5.1"], [], ["tdent"], true]);
 
@@ -989,5 +991,73 @@ describe("the floor: Coverage of a programme and the tool check_competence_floor
     assert.match(described.description, /at least one competence/);
     assert.match(described.description, /refuses nothing/);
     assert.match(described.description, /says nothing of what a class has held or assessed/);
+  });
+});
+
+describe("the coverage forecast: the classes on Coverage, one class's route and the tool check_coverage_forecast (coverage-forecast)", () => {
+  /** The school with `5.1`, which `Threads` (5 WS) covers, and a lesson plan that holds nothing of it, chosen by `5ahif` with `lessonPlan`. */
+  function classesOf({ lessonPlan = true } = {}) {
+    const made = school();
+    const second = addLegalCompetence(db, made.curriculum.id, { grade: 5, name: "Nebenläufigkeit" });
+    setCover(db, made.line, made.blocks.threads, addCompetence(db, made.line, { name: "Threads synchronisieren", legalId: second }), true);
+    const plan = createForecast(db, made.curriculum.id, { grade: 5, name: "Mittel" });
+    if (lessonPlan) updateCourse(db, made.a.courseId, { curriculumId: made.curriculum.id, forecastId: plan.id });
+    return { ...made, second };
+  }
+  const told = (klass) => klass.subjects.map((subject) => [subject.name, subject.legal.map((legal) => [legal.number, legal.state, (legal.blocks ?? []).map((block) => [block.title, block.reason])])]);
+  const falls = [["WMC", [["5.1", "notTaught", [["Threads", "notPlanned"]]]]]];
+
+  test("the page's data and the class's route tell the same, each teacher their classes; a student is refused both; a class out of scope does not exist", async () => {
+    const made = classesOf();
+    const changes = () => db.prepare("SELECT total_changes() AS n").get().n;
+    const before = changes();
+    const page = (await call("get", `/programmes/${made.programme}/coverage`)).json.forecast;
+    assert.deepEqual(page.classes.map((klass) => klass.name), ["5ahif"], "5bhif is told nowhere");
+    assert.deepEqual(told(page.classes[0]), falls);
+    assert.deepEqual(page.summary, { classes: 1, courses: 0 });
+    const one = await call("get", `/classes/${made.a.id}/coverage-forecast?curriculumId=${made.curriculum.id}`);
+    assert.equal(one.status, 200);
+    assert.deepEqual(one.json, page.classes[0], "one derivation");
+    assert.deepEqual((await call("get", `/classes/${made.a.id}/coverage-forecast`)).json, page.classes[0]);
+    // An admin sees both classes; 5bhif chose no lesson plan.
+    const all = (await call("get", `/programmes/${made.programme}/coverage`, undefined, as(people.admin))).json.forecast;
+    assert.deepEqual([all.classes.map((klass) => klass.name), all.summary], [["5ahif", "5bhif"], { classes: 1, courses: 1 }]);
+    assert.deepEqual(told(all.classes[1]), [["WMC", [["5.1", "noForecast", []]]]]);
+    assert.equal((await call("get", `/classes/${made.b.id}/coverage-forecast`)).status, 404, "a class the teacher does not see");
+    assert.equal((await call("get", `/classes/${made.a.id}/coverage-forecast`, undefined, as(people.student))).status, 403);
+    for (const method of ["post", "put", "patch", "delete"]) assert.equal((await call(method, `/classes/${made.a.id}/coverage-forecast`, {})).status, 404, `no ${method}`);
+    assert.equal(changes(), before, "nothing was written");
+  });
+
+  test("the tool answers a class and a programme as the routes do; a class without a lesson plan names none and is no warning", async () => {
+    const made = classesOf();
+    assert.deepEqual(await tool("check_coverage_forecast", { programmeId: made.programme }), (await call("get", `/programmes/${made.programme}/coverage`)).json.forecast);
+    const one = await tool("check_coverage_forecast", { classId: made.a.id, curriculumId: made.curriculum.id });
+    assert.deepEqual(one, (await call("get", `/classes/${made.a.id}/coverage-forecast`)).json);
+    assert.deepEqual([one.subjects[0].courses[0].lessonPlan.name, one.subjects[0].legal[0].notAssessed.map((each) => each.label)], ["Mittel", ["5.1.1"]]);
+    const other = await tool("check_coverage_forecast", { classId: made.b.id }, people.otherTeacher);
+    assert.deepEqual([other.subjects[0].courses[0].lessonPlan, typeof other.subjects[0].courses[0].lessonsLeft, other.subjects[0].counts.notTaught], [null, "number", 0]);
+  });
+
+  test("the tool is refused for neither and both, for a curriculum with a programme, for a class of another year, out of scope or unknown, and for a student; its description says what the states mean", async () => {
+    const made = classesOf();
+    for (const args of [{}, { programmeId: made.programme, classId: made.a.id }]) assert.match((await tool("check_coverage_forecast", args)).refused, /programmeId.*classId/);
+    assert.match((await tool("check_coverage_forecast", { programmeId: made.programme, curriculumId: made.curriculum.id })).refused, /classId/);
+    const old = createYear(db, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-16", endsOn: "2026-07-10" });
+    const past = createClass(db, old.id, { name: "4ahif" }).id;
+    enterTeacher(db, past, "tdent");
+    assert.match((await tool("check_coverage_forecast", { classId: past })).refused, /current, open school year; 4AHIF/);
+    const hidden = await tool("check_coverage_forecast", { classId: made.b.id });
+    const unknown = await tool("check_coverage_forecast", { classId: 9999 });
+    assert.ok(hidden.refused);
+    assert.equal(hidden.refused.replace(String(made.b.id), "9999"), unknown.refused, "refused as one that does not exist");
+    assert.ok((await tool("check_coverage_forecast", { programmeId: made.programme }, people.student)).refused);
+    const described = examTools(db, { periods }).find((each) => each.name === "check_coverage_forecast");
+    assert.deepEqual([described.annotations.readOnlyHint, described.annotations.destructiveHint], [true, false]);
+    for (const word of ["covered", "toAssess", "noForecast", "notTaught", "noRoom", "over", "notDone", "notPlanned"]) assert.match(described.description, new RegExp(`\`${word}\``), word);
+    assert.match(described.description, /end of that school year/);
+    assert.match(described.description, /without one nothing is forecast/);
+    assert.match(described.description, /differs from check_competence_floor/);
+    assert.match(examTools(db, { periods }).find((each) => each.name === "check_competence_floor").description, /check_coverage_forecast/);
   });
 });

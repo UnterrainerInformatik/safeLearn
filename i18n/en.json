@@ -1198,6 +1198,11 @@
       },
       "floor": {
         "which": "Name either a study programme (programmeId) or a curriculum (curriculumId), not both and not neither."
+      },
+      "outlook": {
+        "which": "Name either a study programme (programmeId) or a class (classId), not both and not neither.",
+        "otherYear": "There is a forecast only for classes of the current, open school year; {name} is none of them.",
+        "onlyClass": "curriculumId goes only together with classId."
       }
     },
     "frame": {
@@ -3955,7 +3960,7 @@
       "help": "A page or an online test is part of the standard in its block, or an offer. With a line shown, each brick says whether that line uses it; who may change the line takes an offer, gives it back, leaves a page out or uses it again. All of it stands in the brick's menu, which the menu key or Shift+F10 opens too."
     },
     "floor": {
-      "what": "This page checks the floor in every line and in every class planned for itself: each legal competence needs at least one competence there, and a block that is taught there has to cover one of them. It says nothing of what a class has held or assessed.",
+      "what": "This page checks the floor in every line and in every class planned for itself: each legal competence needs at least one competence there, and a block that is taught there has to cover one of them. What the classes have been taught and assessed in is told in the section “Classes this school year”.",
       "toBoard": "Curriculum board of {name}",
       "summaryNone": "Nothing is below the floor.",
       "summaryNoneTaught": "Nothing a class follows is below the floor.",
@@ -4005,6 +4010,53 @@
       "countNotCarriedAlone_other": "{count} legal competences without a block in use",
       "toCoverage": "Coverage",
       "toCoverageOf": "Coverage of {name}"
+    },
+    "outlook": {
+      "heading": "Classes this school year",
+      "what": "What each class covers this school year, seen from today: from its line, its lesson log and its lesson plan. One assessed competence is enough for its legal competence.",
+      "summaryClasses_one": "{count} class has a legal competence that is not taught any more.",
+      "summaryClasses_other": "{count} classes have a legal competence that is not taught any more.",
+      "summaryNone": "No legal competence falls out this year.",
+      "summaryNoneKnown": "As far as a forecast is possible, no legal competence falls out.",
+      "summaryCourses_one": "{count} course without a forecast.",
+      "summaryCourses_other": "{count} courses without a forecast.",
+      "noClasses": "No class of this programme this school year that you see.",
+      "nothing": "nothing to forecast",
+      "lessonLog": "Lesson log",
+      "lessonLogOf": "Lesson log {subject}",
+      "openBoard": "Open {subject} on the curriculum board of {name}",
+      "notTaught_one": "{count} legal competence is not taught any more this year",
+      "notTaught_other": "{count} legal competences are not taught any more this year",
+      "notTaughtShort_one": "{count} legal competence falls out",
+      "notTaughtShort_other": "{count} legal competences fall out",
+      "noRoom": "no room left in {semesters}",
+      "over": "lesson over, not marked as held",
+      "notDone": "not done on purpose",
+      "notPlanned": "planned nowhere",
+      "later": "Covered later too: {blocks}",
+      "covered_one": "{count} covered",
+      "covered_other": "{count} covered",
+      "toAssess_one": "{count} still to assess",
+      "toAssess_other": "{count} still to assess",
+      "stateCovered": "covered",
+      "stateToAssess": "still to assess",
+      "notAssessed": "Not assessed: {labels}",
+      "open_one": "{count} open, without a forecast",
+      "open_other": "{count} open, without a forecast",
+      "noLessonPlan": "No forecast, because no lesson plan is chosen.",
+      "noPeriods": "No forecast, because no lesson periods are set up on this instance.",
+      "lessonsLeft_one": "{count} lesson left this school year.",
+      "lessonsLeft_other": "{count} lessons left this school year.",
+      "earlier_one": "{count} open from an earlier year",
+      "earlier_other": "{count} open from earlier years",
+      "earlierTaught": "{year}, taught and not assessed",
+      "earlierNotTaught": "{year}, not taught",
+      "unknown_one": "Nothing is known here of grade {grades}.",
+      "unknown_other": "Nothing is known here of the grades {grades}.",
+      "sheetHeading": "Forecast",
+      "byToday": "As of today, whatever the board's key date is.",
+      "loading": "Working out the forecast …",
+      "toBoard": "Curriculum board of {name}"
     }
   }
 }

@@ -36,6 +36,7 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 - A class moves a block into another grade on its board; the departure holds in its later years.
 - **Leaving out, for one course** (`course-not-done`, 2027-01-02): in the lesson log's panel the teacher marks a page or an online test as "Absichtlich nicht gemacht", beside "Früher erledigt", with Undo. The class goes on following its line. In planning the page acts as one done earlier (not open, passed over by the lesson plan so the lessons behind it move up, no graded work, no test asked), but nothing says the class had it: on the board and in a takeover's comparison it counts on neither side of "held" and is named, and no KK counts as covered through it. Only pages and online tests, not a block. Over MCP: `set_not_done`.
 - An offer the line takes is named "Angebot" in the panel, so the optional part of a block is visible when planning.
+- What leaving out costs is told (`coverage-forecast`, 2027-01-02): when nothing of a GK is held or planned any more, the lesson log says so, and names "absichtlich nicht gemacht" as the reason where every page of a block carries the mark.
 
 **Missing**
 - ~~Leaving out, for one course~~ Done with `course-not-done` (2027-01-02): see above.
@@ -59,12 +60,12 @@ This is the takeover (UC-O1 to UC-O4) at any day of the year, not only between g
 **Wants:** a warning during the year, while something can still be done. At the end of grade 5 it is too late. Possibly another subject steps in. The AV is told.
 
 **Today**
-- The coverage of a GK is derived per course; the board of a class tells by a key date what was held and assessed. Nothing looks ahead.
+- The coverage of a GK is derived per course; the board of a class tells by a key date what was held and assessed.
+- **The forecast** (`coverage-forecast`, 2027-01-02) looks ahead to the end of the current school year: per class and subject each GK of this year is covered (one of its KKs is assessed; one is enough), still to assess (something of a block that covers it is held or planned), open without a forecast (the course chose no lesson plan: said so, never estimated) or **not taught any more**, the warning. It names per block why: no room left in the semester, over and not marked as held, not done on purpose, planned nowhere. GKs open from earlier recorded years stand apart. The AV reads it on Coverage in "Klassen in diesem Schuljahr", the teacher in the subject's sheet on the class's board and as a notice in the lesson log, an LLM with `check_coverage_forecast`. It only informs.
 - The AV's list exists for the plan (`legal-competence-floor`, 2027-01-02): the page Coverage per programme lists, over all subjects, every line and every class planned for itself with the GKs without a KK and the GKs none of whose KKs a used block covers; lines no class follows stand apart. Every teacher reads it, and over MCP `check_competence_floor` answers the same. It says what the plan holds, not what a class has held or assessed.
 
 **Missing**
-- **A forecast of coverage**: from the class's plan and pace, which GKs will be open at the end of the year, and at the end of grade 5.
-- The second half of the AV's list: a GK a class will not cover. (The first half, a GK without a KK in a line, is done with `legal-competence-floor`.)
+- ~~A forecast of coverage, and with it the second half of the AV's list~~ Done with `coverage-forecast` (2027-01-02), up to the end of the school year: see above. Beyond it, it only says which block of a later grade covers the GK too; it does not forecast to the end of grade 5.
 - No message reaches the AV: the list is a page to open, nothing is sent.
 - Whether and how another subject covers a GK (`gaps.md`).
 

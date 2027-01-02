@@ -597,6 +597,75 @@ function forecastLayout(db, course, model, sittings, today) {
   return { forecast, semesters, shown, plannedDue, dueAt, dueOfPath, following };
 }
 
+/** An empty set of pages and online tests, as `comingOf` answers them. */
+const noItems = () => ({ paths: new Set(), setups: new Set() });
+
+/**
+ * What the coming lessons of `course` hold, and what of its matter finds no
+ * lesson any more (`coverage-forecast`, design 2): `{ planned, noRoom, over,
+ * lessonsLeft }`, by the lesson log's own laying-out (`forecastLayout`), so
+ * there is no second opinion on which lesson is open. `planned`, `over` and
+ * both of `noRoom` are `{ paths, setups }`, pages and online tests as sets:
+ *
+ * - `planned`: what a lesson of today or later that takes place holds as an
+ *   entry - a page, planned graded work that waits, the handout of a homework
+ *   or project -, what an open lesson shows from the lesson plan, and what a
+ *   test was created from of which a sitting is still to come;
+ * - `noRoom`: per semester (`1`, `2`) what the lessons of the lesson plan
+ *   hold that find no open lesson, and the entries of today or later whose
+ *   lesson is cancelled or gone;
+ * - `over`: past entries not marked as held, and what the lessons of the
+ *   lesson plan hold that the class is past;
+ * - `lessonsLeft`: how many lessons take place from today to the end of the
+ *   school year, today's included; null without configured periods, when
+ *   nothing else is answered either.
+ *
+ * It writes nothing: unlike `planOf` it lets no due date follow and places no
+ * task brick.
+ */
+export function comingOf(db, course, periods, { at = now() } = {}) {
+  const coming = { planned: noItems(), noRoom: { 1: noItems(), 2: noItems() }, over: noItems(), lessonsLeft: null };
+  if (periods.length === 0 || !hasPlans(db)) return coming;
+  const today = viennaToday(at);
+  const model = loadPlan(db, course, periods);
+  const sittings = sittingsOf(db, course.id, at);
+  const layout = forecastLayout(db, course, model, sittings, today);
+  const tasks = tasksOfCourse(db, course.id);
+  const add = (to, { path = null, setupId = null }) => {
+    if (path !== null) to.paths.add(path);
+    else if (setupId !== null) to.setups.add(setupId);
+  };
+  const addRow = (to, row) => {
+    if (isMaterial(row)) add(to, { path: row.path, setupId: row.setup_id ?? null });
+    else for (const path of tasks.get(row.task_id)?.handoutPaths ?? []) add(to, { path });
+  };
+  const roomless = (date) => coming.noRoom[semesterOfDate(date, course.year)];
+  coming.lessonsLeft = 0;
+  for (const lesson of model.lessons) {
+    const ahead = lesson.date >= today;
+    if (ahead && !lesson.cancelled) coming.lessonsLeft += 1;
+    for (const row of lesson.rows) {
+      if (ahead) addRow(lesson.cancelled ? roomless(lesson.date) : coming.planned, row);
+      else if (!isHeld(row)) addRow(coming.over, row);
+    }
+  }
+  for (const row of model.orphans) {
+    if (row.date >= today) addRow(roomless(row.date), row);
+    else if (!isHeld(row)) addRow(coming.over, row);
+  }
+  for (const sitting of sittings) if (sitting.opensAt > at) add(coming.planned, sitting.setupId !== null ? { setupId: sitting.setupId } : { path: sitting.itemPath });
+  // A due element names its homework's page and holds nothing of it.
+  const addEntries = (to, entries) => {
+    for (const entry of entries) if (entry.kind !== "due") add(to, entry);
+  };
+  for (const { lesson } of layout?.shown.values() ?? []) addEntries(coming.planned, lesson.entries);
+  for (const laid of layout?.semesters ?? []) {
+    for (const lesson of laid.unfitLessons) addEntries(coming.noRoom[laid.semester], lesson.entries);
+    addEntries(coming.over, laid.leftBehind);
+  }
+  return coming;
+}
+
 /**
  * A forecast entry as a lesson of the plan shows it: apart from its entries,
  * named by `forecastEntryId`. Planned graded work carries `planned: { kind,

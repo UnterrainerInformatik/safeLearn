@@ -37,7 +37,8 @@
  * or subject. What is shown and chosen is kept in the page's address.
  */
 
-import { announce, button, clearRefusals, defineExamElement, examApi, ExamElement, format, h, refusal, refusalNotice, t, undoNotice } from "./frame.js";
+import { outlookOf } from "./coverage-forecast.js";
+import { announce, button, clearRefusals, defineExamElement, examApi, ExamElement, focusField, format, h, refusal, refusalNotice, t, undoNotice } from "./frame.js";
 import "./date-input.js";
 import { enableGridDrag } from "./grid-drag.js";
 import { icon } from "./icons.js";
@@ -1883,6 +1884,52 @@ class ClassCurriculumView extends ExamElement {
     return parts;
   }
 
+  /**
+   * The coverage forecast of `subject` (`coverage-forecast`), on the board of
+   * a class of the current school year: read by a route of its own once the
+   * subject is chosen and again with every board the server answers, told by
+   * today whatever the key date is. While it is read the last one stays.
+   * Nothing is drawn for a subject without a forecast.
+   */
+  outlook(subject) {
+    if (!this.klass || !this.data.shown.currentYear) return null;
+    if (this.foreseen?.curriculumId !== subject.curriculumId) this.foreseen = { curriculumId: subject.curriculumId, of: null, answer: undefined, error: null, unfolded: new Set() };
+    const mine = this.foreseen;
+    const holder = h("div", { class: "sl-exam-board-outlook" });
+    this.outlookHolder = holder;
+    const fill = (into) => {
+      const heading = [h("h3", {}, t("exam.outlook.sheetHeading"))];
+      if (mine.error !== null) return into.replaceChildren(...heading, h("p", { class: "sl-exam-quiet", role: "note" }, mine.error));
+      if (mine.answer === undefined) return into.replaceChildren(...heading, h("p", { class: "sl-exam-quiet" }, t("exam.outlook.loading")));
+      if (mine.answer === null) return into.replaceChildren();
+      const open = (legal, content) => h("button", { type: "button", class: "sl-exam-outlook-open-legal", onClick: () => this.openLegal(subject, legal.id) }, content);
+      return into.replaceChildren(...heading, h("p", { class: "sl-exam-quiet" }, t("exam.outlook.byToday")), ...outlookOf(mine.answer, { open, unfolded: mine.unfolded }).flat().filter(Boolean));
+    };
+    fill(holder);
+    if (mine.of !== this.data) {
+      const of = (mine.of = this.data);
+      examApi(`/classes/${this.classId}/coverage-forecast?curriculumId=${subject.curriculumId}`)
+        .then(
+          (answer) => ({ answer: answer.subjects[0] ?? null, error: null }),
+          (error) => ({ error: refusal(error) })
+        )
+        .then((read) => {
+          // Only the last one asked for, and only what changed: a list unfolded meanwhile and the focus stay.
+          if (this.foreseen !== mine || mine.of !== of) return;
+          const same = mine.error === read.error && mine.answer !== undefined && JSON.stringify(mine.answer) === JSON.stringify(read.answer);
+          Object.assign(mine, read);
+          if (!same) fill(this.outlookHolder);
+        });
+    }
+    return holder;
+  }
+
+  /** Opens legal competence `legalId` in the subject's sheet and brings it into view. */
+  openLegal(subject, legalId) {
+    this.choose({ subject: subject.curriculumId, legal: legalId });
+    focusField(this.root.querySelector(`[data-legal-toggle="${legalId}"]`));
+  }
+
   subjectSheet(subject) {
     const taught = GRADES.filter((grade) => (subject.lessons[grade - 1] ?? 0) > 0);
     const without = subject.competences.some((competence) => competence.legalId === null);
@@ -1902,6 +1949,7 @@ class ClassCurriculumView extends ExamElement {
       h("p", {}, h("a", { href: `/exam/curricula/${subject.curriculumId}${barQuery()}` }, t("exam.board.openCurriculum", { name: subject.name }))),
       this.klass ? this.openList(subject) : null,
       this.missingList(subject),
+      this.outlook(subject),
       // What is below the floor in the layer shown, above the legal competences (`legal-competence-floor`); none for the school's standard.
       this.school ? null : floorCountLine(subject.floor, [this.data.programme]),
       h("h3", {}, `${t("exam.board.legalCompetences")} (${subject.legalCompetences.length})`),

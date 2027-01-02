@@ -10148,7 +10148,8 @@ button.sl-exam-quiet-text:focus-visible {
 
 /* The counts in the lesson log's row: a cancelled lesson's content and the entries without a lesson. */
 .sl-exam-plan-cancelled-count::before,
-.sl-exam-plan-orphans-count::before {
+.sl-exam-plan-orphans-count::before,
+.sl-exam-plan-outlook-count::before {
   content: "⚠ ";
   color: var(--sl-exam-warning);
 }
@@ -14288,4 +14289,218 @@ a.sl-exam-grade-link:hover {
 
 #markdown-content .sl-exam-board-sheet .sl-exam-floor-count {
   margin-top: var(--sl-exam-space-4);
+}
+
+/* ------------------------------------------------------------------------
+   The coverage forecast (`coverage-forecast`): which legal competences a
+   class is not taught any more this year. The same list on the page
+   Coverage, in a subject's sheet on the board and in the box at the lesson
+   log's notice; only what falls out carries the warning sign.
+   ------------------------------------------------------------------------ */
+.sl-exam-outlook {
+  margin: 0 0 var(--sl-exam-space-5);
+  padding-top: var(--sl-exam-space-3);
+  border-top: 1px solid var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-outlook-head {
+  margin: 0 0 var(--sl-exam-space-2);
+  padding: 0;
+  border: 0;
+  font-size: 1.1em;
+}
+
+#markdown-content .sl-exam-outlook-summary {
+  margin-bottom: var(--sl-exam-space-3);
+}
+
+/* The class beside its subjects, and above them where there is no room. */
+.sl-exam-outlook-class {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  column-gap: var(--sl-exam-space-3);
+  padding: var(--sl-exam-space-2) 0;
+  border-top: 1px solid var(--sl-exam-border);
+}
+
+#markdown-content .sl-exam-outlook-class.is-nothing {
+  display: block;
+  margin: 0;
+}
+
+#markdown-content .sl-exam-outlook-class h3 {
+  grid-row: 1 / span 20;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.sl-exam-outlook-subject {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.sl-exam-outlook-subject + .sl-exam-outlook-subject {
+  margin-top: var(--sl-exam-space-3);
+}
+
+.sl-exam-outlook-subject-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sl-exam-space-3);
+  margin-bottom: var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-outlook-subject-head h4 {
+  margin: 0;
+  padding: 0;
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-outlook-falls-title {
+  margin: 0 0 var(--sl-exam-space-1);
+}
+
+.sl-exam-outlook-falls svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--sl-exam-warning);
+  vertical-align: -2px;
+}
+
+#markdown-content .sl-exam-outlook-falls {
+  margin-bottom: var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-outlook-legal,
+#markdown-content .sl-exam-outlook-why {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-outlook-legal {
+  padding-left: var(--sl-exam-space-5);
+}
+
+#markdown-content .sl-exam-outlook-legal > li {
+  margin: 0;
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+}
+
+#markdown-content .sl-exam-outlook-why {
+  padding-left: var(--sl-exam-space-4);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-outlook-why > li {
+  margin: 0;
+}
+
+.sl-exam-outlook-block {
+  color: var(--sl-exam-text);
+}
+
+.sl-exam-outlook-tag,
+.sl-exam-outlook-open {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-outlook-open {
+  padding-left: var(--sl-exam-space-4);
+}
+
+#markdown-content :is(.sl-exam-outlook-standing, .sl-exam-outlook-course, .sl-exam-outlook-unknown) {
+  margin: 0;
+  padding: 1px 0;
+}
+
+#markdown-content :is(.sl-exam-outlook-course, .sl-exam-outlook-unknown) {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-outlook-fold > summary {
+  padding: 1px 0;
+  cursor: pointer;
+}
+
+/* A legal competence named in the sheet opens there: a button that reads as a link. */
+#markdown-content .sl-exam-outlook-open-legal {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-exam-accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-outlook-open-legal:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+/* The sheet is narrow: the lists start further left. */
+.sl-exam-board-outlook {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-board-outlook :is(.sl-exam-outlook-why, .sl-exam-outlook-tag, .sl-exam-outlook-open, .sl-exam-outlook-course, .sl-exam-outlook-unknown) {
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-board-outlook h3 {
+  font-size: 1.111em;
+}
+
+#markdown-content .sl-exam-board-outlook .sl-exam-outlook-legal {
+  padding-left: var(--sl-exam-space-4);
+}
+
+/* The notice in the lesson log's row: the box stands beside it and moves nothing. */
+.sl-exam-plan-outlook {
+  position: relative;
+}
+
+.sl-exam-plan-outlook:empty {
+  display: none;
+}
+
+.sl-exam-popover.sl-exam-plan-outlook-box {
+  z-index: 12;
+  max-height: 60vh;
+  padding: var(--sl-exam-space-3);
+  overflow-y: auto;
+}
+
+@media (max-width: 700px) {
+  .sl-exam-outlook-class {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #markdown-content .sl-exam-outlook-class h3 {
+    grid-row: auto;
+    margin-bottom: var(--sl-exam-space-1);
+  }
+
+  .sl-exam-outlook-subject {
+    grid-column: 1;
+  }
+
+  #markdown-content .sl-exam-outlook-legal {
+    padding-left: var(--sl-exam-space-4);
+  }
 }

@@ -957,7 +957,10 @@ export function handedOutEntries(forecast, handouts, covered = new Set(), follow
  * last forecast lesson with a covered entry (0 without one), `upcoming` the
  * number of forecast lessons after it, `unfit` how many of those with entries
  * find no open lesson, and `shown` a map from an open lesson's key to the
- * forecast lesson it shows. A shown lesson leaves out the planned graded work
+ * forecast lesson it shows. `unfitLessons` are the lessons `unfit` counts,
+ * with their entries, and `leftBehind` the entries of the lessons up to the
+ * one reached that the plan does not cover and the course does not pass over:
+ * the class is past them (`coverage-forecast`). A shown lesson leaves out the planned graded work
  * the course has already, and marks each one it shows with `planned`, its
  * type; a lesson left without entries still takes its open lesson.
  * A due element takes its lesson's place like any entry, and is left out with
@@ -1000,7 +1003,8 @@ export function layForecast(forecast, planEntries, open, { handouts = [], follow
     const keys = open[semester] ?? [];
     const shown = new Map();
     rest.slice(0, keys.length).forEach((lesson, index) => shown.set(keys[index], lesson));
-    const unfit = rest.slice(keys.length).filter((lesson) => lesson.entries.length > 0).length;
-    return { semester, reached, upcoming: rest.length, unfit, shown };
+    const unfitLessons = rest.slice(keys.length).filter((lesson) => lesson.entries.length > 0);
+    const leftBehind = lessons.slice(0, reached).flatMap((lesson) => lesson.entries.filter((entry) => !covered.has(entry.id) && !earlier(entry)));
+    return { semester, reached, upcoming: rest.length, unfit: unfitLessons.length, unfitLessons, leftBehind, shown };
   });
 }

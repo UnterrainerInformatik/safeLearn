@@ -18,6 +18,7 @@ import { blockOf } from "../curriculum.js";
 import { itemUseOf, needsOf, needStates, pageTitle, placesOf, semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, setLineItemUse } from "../class-curriculum.js";
 import { missingOf } from "../competences.js";
 import { ForbiddenError, InvalidInputError, NotFoundError, viennaToday } from "../classes.js";
+import { forecastOfClass, forecastOfProgramme } from "../coverage-forecast.js";
 import { curriculumOfBlock } from "../curriculum.js";
 import { floorOfCurriculum, floorOfProgramme } from "../floor.js";
 import { classScope, identityOf } from "../gate.js";
@@ -120,7 +121,7 @@ function followsView({ line, chosen, own, history }) {
 /** A line as a board names it for a subject. */
 const lineName = (line) => (line ? { id: line.id, name: line.name, owners: line.owners, default: line.default ?? false } : null);
 
-export function programmeTools(db, { tool, seen, directory }) {
+export function programmeTools(db, { tool, seen, directory, periods }) {
   const address = lineAddressing(db, { seen, directory });
   const { whoOf } = address;
   /** The class of a board, as far as the caller sees it. */
@@ -211,7 +212,7 @@ export function programmeTools(db, { tool, seen, directory }) {
         "the blocks that cover it and are not used, with `reason` `left` (a block of the school's standard the line leaves out) or `notTaken` (an offered block it does not take); an empty `blocks` means no block covers that competence yet. One covered competence is enough: a legal competence with one carried and three missing competences is met. " +
         "Called for a programme, each legal competence listed also says `outside`: the programme names no lessons of the subject in the grade the regulation names for it; and `summary` counts what is below the floor: `subjects`, `lines` (lines a class follows), `classes` (classes planned for themselves) and, apart, `unfollowedLines`. " +
         "Use it to know when the work is done after entering a regulation (set_legal_competences) or building a line (set_competences, set_block_competences): both lists of the line are empty then. " +
-        "Being below the floor refuses nothing: such a line is still created, copied, followed and made the default line. The tool changes nothing, is computed now, and says nothing of what a class has held or assessed - that is get_class_curriculum, compare_class_line and the gradebook. For every teacher.",
+        "Being below the floor refuses nothing: such a line is still created, copied, followed and made the default line. The tool changes nothing, is computed now, and says nothing of what a class has held or assessed - that is check_coverage_forecast, get_class_curriculum, compare_class_line and the gradebook. For every teacher.",
       inputSchema: {
         programmeId: id("programme").optional().describe("A study programme (list_programmes): the floor over all its subjects. Not together with `curriculumId`."),
         curriculumId: id("curriculum").optional().describe("One curriculum (list_curricula): its lines and the classes planned for themselves in it. Not together with `programmeId`."),
@@ -221,6 +222,37 @@ export function programmeTools(db, { tool, seen, directory }) {
         if ((programmeId === undefined) === (curriculumId === undefined)) throw new InvalidInputError("exam.errors.floor.which");
         const who = await whoOf(req);
         return programmeId !== undefined ? floorOfProgramme(db, programmeId, who, { people: address.people() }) : floorOfCurriculum(db, curriculumId, who, { people: address.people() });
+      },
+    }),
+    tool({
+      name: "check_coverage_forecast",
+      title: "Check what a class will not be taught any more this year",
+      description:
+        "Tells, for the classes of the current school year, which legal competences (Gesetzes-Kompetenzen) each class covers by the end of that school year, as seen from today: from the line it follows, its lesson log and its lesson plan (Stoffplanung). " +
+        "Name ONE of `programmeId` - every class of that study programme you see, with `summary` - or `classId` - that class alone, with `curriculumId` for one subject of it; a call with neither or both is refused, and so is a class of another school year. " +
+        "Each class answers `classId`, `name`, `grade` and `subjects`, the curricula its courses use for which there is something to forecast (none for a class that follows no line there): `curriculumId`, `name`, `fullName`, `counts`, and " +
+        "`courses`, each with `id`, `subject`, `lessonPlan` (`id`, `name`; null: none chosen) and `lessonsLeft`, the lessons that still take place until the end of the school year (null: the instance has no lesson periods). Several courses of one curriculum are told as one class. " +
+        "`legal` are the legal competences a block of this year covers, each with `id`, `number` such as 4.3, `name`, `state` and `notAssessed`, the competences under it the class owes that are not assessed yet (`id`, `label`, `name`; not a warning). The states, the first that holds: " +
+        "`covered` - one of its competences is assessed with a result, or was covered earlier; one is enough. `toAssess` - something of a block that covers it is held, or planned in a coming lesson, and nothing is assessed. " +
+        "`noForecast` - open, and nothing can be said because a course chose no lesson plan: without one nothing is forecast, and it is NOT a warning. `notTaught` - neither held nor planned: the class is not taught it any more this year unless somebody acts. " +
+        "One that is `notTaught` names `blocks`, each with `reason`: `noRoom` (its lessons of the lesson plan find no open lesson in their semester, or stand on a cancelled one; `semesters` 1 or 2), `over` (its lesson is past and not marked as held - often only the mark is missing), `notDone` (marked as not done, on purpose) or `notPlanned` (in no lesson and not in the lesson plan); " +
+        "and `later`, blocks of later grades of the class that cover it too. `earlier` lists apart what is open from earlier school years (`year`, `taught`), and `unknownGrades` the grades the instance knows nothing of. " +
+        "For a programme `summary` counts `classes` with a legal competence that is not taught any more and `courses` without a forecast. " +
+        "How it differs from check_competence_floor: that checks the PLAN of a line, whether each legal competence has a competence and a block at all; this one checks the CLASS, what it has held, been assessed in and still has planned. What is below the floor is not repeated here. " +
+        "To mend a warning: mark lessons as held or enter the pages in a coming lesson (set_lesson_log), or change the lesson plan. The tool changes nothing and is computed now. For every teacher, for the classes they see.",
+      inputSchema: {
+        programmeId: id("programme").optional().describe("A study programme (list_programmes): every class of it in the current school year. Not together with `classId`."),
+        classId: id("class").optional().describe("One class of the current school year (list_classes). Not together with `programmeId`."),
+        curriculumId: id("curriculum").optional().describe("Only with `classId`: that subject of the class alone."),
+      },
+      annotations: reads,
+      handler: async ({ programmeId, classId, curriculumId }, req) => {
+        if ((programmeId === undefined) === (classId === undefined)) throw new InvalidInputError("exam.errors.outlook.which");
+        if (programmeId !== undefined && curriculumId !== undefined) throw new InvalidInputError("exam.errors.outlook.onlyClass");
+        if (programmeId !== undefined) return forecastOfProgramme(db, programmeId, await whoOf(req), { periods });
+        const answer = forecastOfClass(db, await seen(req, "class", classId), { periods, curriculumId: curriculumId ?? null });
+        if (!answer.current) throw new InvalidInputError("exam.errors.outlook.otherYear", { name: answer.name.toUpperCase() });
+        return answer;
       },
     }),
     tool({

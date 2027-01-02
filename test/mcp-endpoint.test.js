@@ -455,6 +455,9 @@ describe("the endpoint", () => {
       // The floor (legal-competence-floor): the tool only reads, and the instructions say what it checks and what it does not.
       assert.ok(reading.includes("check_competence_floor") && !changing.includes("check_competence_floor"));
       assert.match(instructions, /The floor: in every line, each legal competence needs at least one competence[^\n]*check_competence_floor[^\n]*refuses nothing[^\n]*says nothing of what a class has held or assessed/);
+      // The coverage forecast (coverage-forecast): the tool only reads, and the instructions say that a missing lesson plan is no warning.
+      assert.ok(reading.includes("check_coverage_forecast") && !changing.includes("check_coverage_forecast"));
+      assert.match(instructions, /The coverage forecast[^\n]*check_coverage_forecast[^\n]*`notTaught`[^\n]*do not tell it as a warning/);
       for (const name of ["move_class_line_change", "take_back_class_line_change"]) assert.ok(changing.includes(name), `${name} changes data`);
       assert.ok(undone.includes("take_back_class_line_change") && !undone.includes("move_class_line_change"));
       assert.match(instructions, /A class's line holds from a day[^\n]*compare_class_line first/);
@@ -485,7 +488,9 @@ describe("the endpoint", () => {
       for (const gone of ["get_forecast", "set_forecast", "shift_lesson_plan"]) assert.ok(!names.includes(gone), `${gone} is no longer listed`);
       const instructions = client.getInstructions();
       assert.match(instructions, /whose name the manifest no longer lists[^\n]*offer to delete it, do not delete it unasked/);
-      assert.doesNotMatch(instructions, /forecast|Prognose|Stundentabelle|showLessonPlan/i);
+      // The coverage forecast (coverage-forecast) is none of the planning records: its name and its tool are all that may say so.
+      const records = instructions.replaceAll("check_coverage_forecast", "").replace("The coverage forecast (German Prognose)", "").replaceAll("`noForecast`", "");
+      assert.doesNotMatch(records, /forecast|Prognose|Stundentabelle|showLessonPlan/i);
       assert.match(instructions, /list_lesson_plans/);
       assert.match(instructions, /update_course with lessonPlanId/);
       const stored = () => ["plan_entry", "forecast_lesson", "forecast_entry"].map((table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);

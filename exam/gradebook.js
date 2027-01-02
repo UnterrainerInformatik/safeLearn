@@ -286,6 +286,23 @@ export function assessedBetween(db, course, from, until, competences) {
 }
 
 /**
+ * The competences of `competences` a column of `course` is there to assess
+ * and has not assessed by `date` (`coverage-forecast`, "What counts as taught
+ * and as planned"), as a set of ids: those of every column that is no exam
+ * and holds no result of anybody dated up to `date`. A column created and
+ * without results counts, whatever its date.
+ */
+export function stillAssessing(db, course, date, competences) {
+  const ids = new Set();
+  if (competences.length === 0) return ids;
+  const columns = assessedBy(db, course, competences);
+  for (const { id, kind } of db.prepare("SELECT id, kind FROM assessment WHERE course_id = ?").all(course.id)) if (isExam(kind)) columns.delete(String(id));
+  for (const entry of courseEntries(db, course, readScale(db, course.id))) if (entry.date <= date) columns.delete(String(entry.columnId));
+  for (const column of columns.values()) for (const id of [...column.inherited, ...column.own]) ids.add(id);
+  return ids;
+}
+
+/**
  * What the course tells about competences (`competences`), or null when there
  * is nothing to tell: no curriculum, or no line its class follows that holds
  * competences. `columns`

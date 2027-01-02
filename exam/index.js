@@ -153,7 +153,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, rend
   registerClassRoutes(router, { db, handle, startPage, retentionYears, periods, undo, ...held });
   registerCalendarRoutes(router, { db, handle, startPage, periods, undo, ...held });
   registerPlanRoutes(router, { db, handle, startPage, periods, undo, renderPage, renderHandout, ...held });
-  registerBoardRoutes(router, { db, handle, startPage, undo, ...held });
+  registerBoardRoutes(router, { db, handle, startPage, periods, undo, ...held });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });

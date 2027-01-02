@@ -59,6 +59,7 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 - Gradebook: which KKs each column assesses, and per student the KKs not assessed yet. A course owes the KKs of the blocks its class teaches in its grade, without those the class struck.
 - Lesson log: a warning for a coming lesson that is not prepared; planned graded work that is still missing. "Not planned yet" counts only the pages and online tests the course's line uses (`block-page-offers`): a colleague's offer nobody took and a page the line leaves out are no debt. Neither is a page the course marked as not done on purpose (`course-not-done`); a KK only that page would have assessed stays told as not assessed, on purpose: nothing is struck silently.
 - Board of a class: a page not done on purpose is out of both numbers of "held", and the block's sheet names it with its school year.
+- **The forecast per GK** (`coverage-forecast`, 2027-01-02): the subject's sheet on the class's board names the GKs not taught any more this year with the reason per block, those still to assess, those open because the course chose no lesson plan, and those open from earlier years. The lesson log shows a notice only when a GK is not taught any more, with the names and reasons in a box, and follows every change.
 
 **Missing**
 - **No one list.** "What is missing" is told in four places with four meanings (no material, not planned, not held, not assessed). The teacher's question is one: what do I still have to do in this class in this subject.

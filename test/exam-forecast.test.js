@@ -445,6 +445,11 @@ describe("the forecast shows through where nothing is planned", () => {
     const [first] = layForecast(forecast, [{ path: pages.rest }, { path: pages.rest }], { 1: ["a", "b"], 2: [] });
     assert.equal(first.reached, 3);
     assert.deepEqual([...first.shown.values()].map((lesson) => lesson.number), [7, 8]);
+    // The lessons left over are named with their entries, and what the class is past without covering it (coverage-forecast).
+    assert.deepEqual([first.unfit, first.unfitLessons], [0, []]);
+    assert.deepEqual(first.leftBehind.map((entry) => entry.path), ["p4"], "lesson 4 was passed without its page; 5 and 6 are covered");
+    const [tight] = layForecast(forecast, [{ path: pages.rest }, { path: pages.rest }], { 1: ["a"], 2: [] });
+    assert.deepEqual([tight.unfit, tight.unfitLessons.map((lesson) => [lesson.number, lesson.entries[0].path])], [1, [[8, "p8"]]]);
     // A text is covered only by an entry taken over from it.
     const texts = { semesters: [{ semester: 1, lessons: [{ number: 1, entries: [{ id: 9, kind: "text", text: "Test 1" }] }] }, { semester: 2, lessons: [] }] };
     assert.equal(layForecast(texts, [{ path: null, forecastEntryId: null }], { 1: [], 2: [] })[0].reached, 0);

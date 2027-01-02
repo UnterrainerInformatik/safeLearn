@@ -194,9 +194,22 @@ A line needs at least one competence per legal competence: that is the **floor**
 - **Where it is mended.** A line leads to the curriculum's first page with that line chosen, a class to its board with the subject chosen, and a legal competence to where it is opened there (`?legal=<id>` on both).
 - **The counters.** The band of the curriculum's first page says for the line shown `1 legal competence without a competence · 1 without a block in use`, each part left out at zero, with the way to Coverage of each programme that holds the curriculum; a subject's sheet on the board of a line and of a class says the same above the legal competences. Nothing is said at zero, without a line and for the school's standard.
 - **Nothing is refused** below the floor: such a line is created, copied, followed and made the default line as any other. Nobody is sent a message.
-- **What it is not.** The page reads the plan - the line's competences and links. Which pages a line takes, what a course marked as done earlier or not done, what was held and what was assessed do not change it; that is the board's key date and the gradebook.
+- **What it is not.** The floor reads the plan - the line's competences and links. What the classes are taught and assessed in is the page's other section, the coverage forecast below. Which pages a line takes, what a course marked as done earlier or not done, what was held and what was assessed do not change it; that is the board's key date and the gradebook.
 
 Everything is derived when shown, by `exam/floor.js` (`floorOfLine`, `floorOfCurriculum`, `floorOfProgramme`), which the page, both counters and the MCP tool `check_competence_floor` read; nothing is stored and there is no migration. The statements of the first page per grade (`uncarried`, `missing`) stay statements about one competence; the floor's second finding is about the legal competence: all of its competences are uncarried or missing.
+
+#### The Coverage Forecast
+
+Between the summary and the subjects, Coverage tells under **Classes this school year** (*Klassen in diesem Schuljahr*) which legal competences each class covers by the end of the current school year, as seen from today. It lists the classes of the programme the session sees, and per class the subjects whose line it follows. Every legal competence a block of this year covers is in one state, the first that holds:
+
+- **covered** - one of its competences is assessed with a result, in a column that is no exam, this year or earlier, or was covered earlier. One is enough; the competences not assessed yet are named on demand.
+- **still to assess** - something of a block that covers it is held, or planned in a coming lesson: as an entry of the lesson log, shown through from the lesson plan, as a sitting to come or a homework handed out. One page of a block is enough.
+- **open, without a forecast** - the course chose no lesson plan. Nothing is estimated; the page says so and how many lessons are left.
+- **not taught any more** - none of these. This is the warning. It names each block that covers the legal competence with the reason: *no room left* in the semester (the lesson plan's lessons find no open lesson, or the lesson is cancelled), *lesson over, not marked as held*, *not done on purpose*, or *planned nowhere*. Blocks of a later grade that cover it too are named.
+
+What is **open from earlier years** stands apart, as far as the instance holds those years. The same forecast stands in a subject's sheet on the board of a class of the current year - by today, whatever the key date is - and, only with a warning, as a notice in the row above the lesson log (`1 legal competence falls out`), which opens the names and reasons and follows every change. Students are told nothing of it.
+
+Matter that finds no room in the first semester counts as not planned until somebody enters it in a lesson of the second. Nothing is stored, refused or sent: `exam/coverage-forecast.js` derives it at every request, over MCP with `check_coverage_forecast`. Whether another subject covers a legal competence is not part of it.
 
 ### The Lesson Log
 

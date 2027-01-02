@@ -177,6 +177,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `set_class_line` | yes, destructive with `confirm` | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line` - lets a class follow a line of one curriculum. With `from` (a day) from that day on: the line followed so far stays for the time before, as it stood, nothing is lost and nothing is confirmed; the answer holds the class's stretches and the counts of the comparison. Without `from` for the whole stretch that holds today: for a class planned for itself it answers, without `confirm`, what the class would lose and changes nothing, and with `confirm` drops the class's copy; the same right as `set_class_block` |
 | `compare_class_line` | no | `GET /exam/api/classes/:id/curriculum/subjects/:curriculum/comparison?line=&from=` - the comparison of a takeover: per legal competence what the class had and what the line expects (`assessed`, `ahead`, `open`), and the blocks open, held already and not taught by the line; for a line and a day before a change, or without them for the class's last change; for every teacher who sees the class |
 | `check_competence_floor` | no | `GET /exam/api/programmes/:id/coverage` for a programme; for one curriculum the same derivation (`floorOfCurriculum`) - what is below the floor "at least one competence per legal competence": per teachers' line and per class planned for itself `withoutCompetence` and `notCarried` (with the competences and the unused blocks that cover them, `left` or `notTaken`); with `programmeId` also `outside` per legal competence and `summary`; exactly one of `programmeId` and `curriculumId`; for every teacher |
+| `check_coverage_forecast` | no | `GET /exam/api/programmes/:id/coverage` (`forecast`) for a programme, `GET /exam/api/classes/:id/coverage-forecast` for one class - what a class of the current school year covers by its end: per subject `legal` with `state` (`covered`, `toAssess`, `noForecast`, `notTaught`), `notAssessed` and, not taught any more, `blocks` with `reason` and `later`; `courses` with `lessonPlan` and `lessonsLeft`; `earlier` and `unknownGrades`; exactly one of `programmeId` (with `summary`) and `classId` (with `curriculumId` for one subject); for every teacher, for the classes they see |
 | `move_class_line_change` | yes | `PUT /exam/api/classes/:id/curriculum/subjects/:curriculum/line/from` - moves the day of the last change of a class's line, within the limits a change has; the same right as `set_class_line` |
 | `take_back_class_line_change` | yes, destructive | `DELETE /exam/api/classes/:id/curriculum/subjects/:curriculum/line/change` - takes the last change of a class's line back; when the class was planned for itself since, it answers without `confirm` what goes and changes nothing; cannot be undone |
 | `set_block_needs` | yes (idempotent), admin | `PUT /exam/api/curriculum-blocks/:id/needs` - the blocks a block needs, as a whole; a circle is refused and named |
@@ -326,6 +327,14 @@ per legal competence) or for one curriculum (`curriculumId`). Each teachers' lin
 (`left`, `notTaken`), or none. One carried competence is enough. Both lists empty means the line meets the floor: that is
 how an assistant knows it is done after `set_legal_competences`, `set_competences` and `set_block_competences`. Nothing is
 refused below the floor, nothing is stored, and the tool says nothing of what a class has held or assessed.
+
+**The coverage forecast** (`coverage-forecast`, `docs-exam-module.md`, Coverage): `check_coverage_forecast` answers, as
+seen from today and up to the end of the current school year, which legal competences a class covers. The first state that
+holds: `covered` (one of its competences assessed with a result, or covered earlier), `toAssess` (something held, or
+planned in a coming lesson), `noForecast` (a course chose no lesson plan, or the instance has no periods) and `notTaught`
+(none of these). Only `notTaught` is a warning; it names per block the reason `noRoom` (with `semesters`), `over`,
+`notDone` or `notPlanned`. A class the caller does not see is refused as one that does not exist, a class of another
+school year with the reason. Nothing is stored and nothing is changed.
 
 **Offers among the pages of a block** (`block-page-offers`): within a block a page or an online test is part of the
 standard or an offer. `get_curriculum` carries on each `offered` and `used` - whether the line shown counts it; without a

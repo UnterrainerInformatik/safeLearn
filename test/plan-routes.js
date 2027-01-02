@@ -29,7 +29,7 @@ export function planRoutes(db, periods) {
   const undo = createUndoStore();
   registerPlanRoutes(router, { db, handle, startPage: () => null, periods, undo, directory: () => ({ people: null }) });
   // The board of a class (`class-curriculum`), where a block is placed for a class: it shares the module's one Undo store.
-  registerBoardRoutes(router, { db, handle, startPage: () => null, undo });
+  registerBoardRoutes(router, { db, handle, startPage: () => null, undo, periods });
   registerUndoRoute(router, { db, handle, undo });
   const routes = router.stack.flatMap((layer) => (layer.route ? Object.keys(layer.route.methods).map((method) => ({ method, path: layer.route.path })) : []));
 

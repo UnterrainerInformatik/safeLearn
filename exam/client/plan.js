@@ -31,7 +31,8 @@
  * marked (`change-marks.js`, planning-page-insights D4).
  */
 
-import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, keepUnsent, linkButton, menu, openDanger, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { fallingOut, fallsOutWords } from "./coverage-forecast.js";
+import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, keepUnsent, linkButton, menu, openDanger, openDialog, pageHelp, popover, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { BRICKS, brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
 import { pickPages } from "./handout-picker.js";
@@ -342,6 +343,7 @@ class PlanView extends ExamElement {
     this.status ??= this.writable ? saveStatus() : null;
     this.startClock(plan.now ?? { date: plan.today, time: "00:00" });
     this.redraw();
+    this.readOutlook();
     if (!this.coupled) {
       this.coupled = true;
       coupleBricks(this.root);
@@ -924,9 +926,11 @@ class PlanView extends ExamElement {
    */
   toolbar() {
     const { plan } = this;
+    this.outlookOpen?.close();
     const items = [
       h("a", { href: `/exam/courses/${plan.course.id}`, class: "sl-exam-plan-back" }, t("exam.plan.backToCourse", { subject: plan.course.subject, className: plan.course.className.toUpperCase() })),
       ...this.forecastBar(),
+      (this.outlookHolder = h("span", { class: "sl-exam-plan-outlook" }, this.outlookNotice())),
       this.cancelledCount(),
       this.orphansCount(),
       plan.year.closed ? h("span", { class: "sl-exam-closed-note", role: "note" }, t("exam.frame.yearClosed", { name: plan.year.name })) : null,
@@ -934,6 +938,68 @@ class PlanView extends ExamElement {
       this.status ? h("span", { class: "sl-exam-toolbar-end sl-exam-plan-status" }, this.status) : null,
     ];
     return h("div", { class: "sl-exam-toolbar sl-exam-plan-toolbar" }, items.filter(Boolean));
+  }
+
+  /**
+   * Reads what the class is not taught any more (`coverage-forecast`) after
+   * every drawing of a plan the server answered, for the notice in the row of
+   * head; the last one stays while it is read, and stays when reading it
+   * fails: the notice informs, and the lesson log does not wait for it.
+   */
+  async readOutlook() {
+    const { plan } = this;
+    if (this.student || !plan.curriculum || !plan.hasPeriods) return;
+    const asked = (this.outlookAsked = (this.outlookAsked ?? 0) + 1);
+    const answer = await examApi(`/classes/${plan.course.classId}/coverage-forecast?curriculumId=${plan.curriculum.id}`).catch(() => null);
+    if (answer === null || asked !== this.outlookAsked) return;
+    const before = this.outlook;
+    this.outlook = answer.subjects[0] ?? null;
+    if (JSON.stringify(before ?? null) === JSON.stringify(this.outlook)) return;
+    const focused = this.outlookHolder.contains(document.activeElement);
+    this.outlookOpen?.close();
+    this.outlookHolder.replaceChildren(this.outlookNotice() ?? "");
+    if (focused) this.outlookHolder.querySelector("button")?.focus({ preventScroll: true });
+    // A change that pushed something out is told to whoever does not see the row.
+    const count = this.outlook?.counts.notTaught ?? 0;
+    if (before !== undefined && count > (before?.counts.notTaught ?? 0)) announce(fallsOutWords(count));
+  }
+
+  /** In the row: how many legal competences are not taught any more, opening their names and reasons in a box beside it. Null without one. */
+  outlookNotice() {
+    const count = this.outlook?.counts.notTaught ?? 0;
+    if (count === 0) return null;
+    const { classBoard, course, curriculum } = this.plan;
+    const words = fallsOutWords(count);
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-action sl-exam-plan-outlook-count",
+        "data-focus": "outlook",
+        "aria-expanded": "false",
+        title: words,
+        "aria-description": words,
+        onClick: () => {
+          if (this.outlookOpen?.open) return this.outlookOpen.close();
+          const query = new URLSearchParams(barQuery().slice(1));
+          query.set("subject", String(curriculum.id));
+          const board = classBoard && this.outlook.onBoard ? h("p", {}, h("a", { href: `${classBoard.href}?${query}` }, t("exam.outlook.toBoard", { name: course.className.toUpperCase() }))) : null;
+          toggle.setAttribute("aria-expanded", "true");
+          this.outlookOpen = popover({
+            anchor: toggle,
+            host: toggle.parentElement,
+            content: [fallingOut(this.outlook), board],
+            label: words,
+            class: "sl-exam-plan-outlook-box",
+            returnFocus: toggle,
+            leave: true,
+            onClose: () => toggle.setAttribute("aria-expanded", "false"),
+          });
+        },
+      },
+      t("exam.outlook.notTaughtShort", { count })
+    );
+    return toggle;
   }
 
   /** In the row: how many cancelled lessons hold content, as the jump to the first. */

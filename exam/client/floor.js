@@ -12,12 +12,18 @@
  * competences under the two findings, named apart: without a competence, and
  * with competences none of which a block in use covers.
  *
+ * Between the summary and the subjects stands the section "Classes this
+ * school year" (`coverage-forecast`): per class and subject which legal
+ * competences are not taught any more, drawn by `coverage-forecast.js`. It
+ * counts apart: the floor is about the plan, the forecast about the classes.
+ *
  * The page reads and changes nothing. A line leads to the curriculum's first
  * page with that line chosen, a class to its board with the subject chosen,
  * and a legal competence to where it is opened there.
  */
 
 import { barQuery } from "./bar.js";
+import { outlookOf } from "./coverage-forecast.js";
 import { defineExamElement, examApi, ExamElement, h, t } from "./frame.js";
 import { icon } from "./icons.js";
 
@@ -87,6 +93,7 @@ class CoverageView extends ExamElement {
       { class: "sl-exam-floor-body" },
       h("p", { class: "sl-exam-floor-what" }, t("exam.floor.what")),
       this.summary(),
+      this.classes(),
       data.subjects.length === 0 ? h("p", { class: "sl-exam-empty" }, t("exam.floor.noSubjects")) : data.subjects.map((subject) => this.subject(subject))
     );
     return h("div", { class: "sl-exam sl-exam-floor sl-exam-board-page" }, tools, body);
@@ -105,6 +112,61 @@ class CoverageView extends ExamElement {
       " ",
       h("strong", {}, first),
       unfollowedLines > 0 ? [" ", h("span", { class: "sl-exam-floor-summary-apart" }, t("exam.floor.summaryUnfollowed", { count: unfollowedLines }))] : null
+    );
+  }
+
+  /** The classes of this school year the session sees (`coverage-forecast`): what falls out and how many courses have no forecast, then a section per class. */
+  classes() {
+    const { classes, summary } = this.data.forecast;
+    const headingId = "sl-exam-outlook-classes";
+    const falls = summary.classes > 0;
+    const first = falls ? t("exam.outlook.summaryClasses", { count: summary.classes }) : summary.courses > 0 ? t("exam.outlook.summaryNoneKnown") : t("exam.outlook.summaryNone");
+    return h(
+      "section",
+      { class: "sl-exam-outlook", "aria-labelledby": headingId },
+      h("h2", { class: "sl-exam-outlook-head", id: headingId }, t("exam.outlook.heading")),
+      h("p", { class: "sl-exam-floor-what" }, t("exam.outlook.what")),
+      classes.length === 0
+        ? h("p", { class: "sl-exam-empty" }, t("exam.outlook.noClasses"))
+        : [
+            h(
+              "p",
+              { class: `sl-exam-floor-summary sl-exam-outlook-summary${falls ? " is-below" : ""}`, "data-classes": String(summary.classes), "data-courses": String(summary.courses) },
+              icon(falls ? "triangle-alert" : "circle-check"),
+              " ",
+              h("strong", {}, first),
+              summary.courses > 0 ? [" ", h("span", { class: "sl-exam-floor-summary-apart" }, t("exam.outlook.summaryCourses", { count: summary.courses }))] : null
+            ),
+            classes.map((klass) => this.outlookClass(klass)),
+          ]
+    );
+  }
+
+  /** One class: its subjects with a forecast, or in one line that there is none. */
+  outlookClass(klass) {
+    const name = klass.name.toUpperCase();
+    if (klass.subjects.length === 0) return h("p", { class: "sl-exam-outlook-class is-nothing", "data-class": String(klass.classId) }, h("b", {}, name), ": ", h("span", { class: "sl-exam-quiet" }, t("exam.outlook.nothing")));
+    return h(
+      "section",
+      { class: "sl-exam-outlook-class", "data-class": String(klass.classId), "aria-label": name },
+      h("h3", {}, name),
+      klass.subjects.map((subject) => {
+        const href = (legalId = null) => withBar(`/exam/classes/${klass.classId}/curriculum`, { subject: String(subject.curriculumId), ...(legalId === null ? {} : { legal: String(legalId) }) });
+        const tile = h("span", { class: "sl-exam-board-tile", "data-family": subject.family ?? "none" }, subject.name);
+        const open = (legal, content) => (subject.onBoard ? h("a", { href: href(legal.id) }, content) : h("span", {}, content));
+        return h(
+          "div",
+          { class: "sl-exam-outlook-subject", "data-subject": String(subject.curriculumId), "data-falls": String(subject.counts.notTaught) },
+          h(
+            "div",
+            { class: "sl-exam-outlook-subject-head" },
+            // A curriculum the programme does not name stands on no board.
+            h("h4", {}, subject.onBoard ? h("a", { class: "sl-exam-outlook-to-board", href: href(), title: t("exam.outlook.openBoard", { subject: subject.name, name }) }, tile) : tile),
+            subject.courses.map((course) => h("a", { class: "sl-exam-outlook-to-log", href: withBar(`/exam/courses/${course.id}/plan`), "aria-label": `${t("exam.outlook.lessonLogOf", { subject: course.subject })}, ${name}` }, subject.courses.length > 1 ? t("exam.outlook.lessonLogOf", { subject: course.subject }) : t("exam.outlook.lessonLog")))
+          ),
+          h("div", { class: "sl-exam-outlook-body" }, outlookOf(subject, { open }))
+        );
+      })
     );
   }
 

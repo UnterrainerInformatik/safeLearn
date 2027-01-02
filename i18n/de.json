@@ -1198,6 +1198,11 @@
       },
       "floor": {
         "which": "Nenn entweder einen Lehrgang (programmeId) oder einen Lehrplan (curriculumId), nicht beides und nicht keines."
+      },
+      "outlook": {
+        "which": "Nenn entweder einen Lehrgang (programmeId) oder eine Klasse (classId), nicht beides und nicht keines.",
+        "otherYear": "Eine Prognose gibt es nur für Klassen des laufenden, offenen Schuljahrs; {name} ist keine davon.",
+        "onlyClass": "curriculumId geht nur zusammen mit classId."
       }
     },
     "frame": {
@@ -3955,7 +3960,7 @@
       "help": "Eine Seite oder ein Online-Test gehört in seinem Block zum Standard oder ist ein Angebot. Mit einer Vorlage zeigt jeder Baustein, ob sie ihn verwendet; wer die Vorlage ändern darf, nimmt ein Angebot, gibt es zurück, lässt eine Seite weg oder verwendet sie wieder. Alles dazu steht im Menü des Bausteins, das auch die Menütaste oder Umschalt+F10 öffnet."
     },
     "floor": {
-      "what": "Diese Seite prüft die Untergrenze in jeder Vorlage und in jeder eigenen Planung einer Klasse: Jede Gesetzes-Kompetenz braucht dort mindestens eine Kernkompetenz, und ein Block, der dort unterrichtet wird, muss eine davon abdecken. Was eine Klasse gehalten oder geprüft hat, sagt sie nicht.",
+      "what": "Diese Seite prüft die Untergrenze in jeder Vorlage und in jeder eigenen Planung einer Klasse: Jede Gesetzes-Kompetenz braucht dort mindestens eine Kernkompetenz, und ein Block, der dort unterrichtet wird, muss eine davon abdecken. Was die Klassen in diesem Schuljahr unterrichtet bekommen haben und worin sie beurteilt sind, sagt der Abschnitt „Klassen in diesem Schuljahr“.",
       "toBoard": "Lehrplan-Tafel von {name}",
       "summaryNone": "Nichts liegt unter der Untergrenze.",
       "summaryNoneTaught": "Nichts, dem eine Klasse folgt, liegt unter der Untergrenze.",
@@ -4005,6 +4010,53 @@
       "countNotCarriedAlone_other": "{count} Gesetzes-Kompetenzen ohne genutzten Block",
       "toCoverage": "Abdeckung",
       "toCoverageOf": "Abdeckung {name}"
+    },
+    "outlook": {
+      "heading": "Klassen in diesem Schuljahr",
+      "what": "Was jede Klasse in diesem Schuljahr abdeckt, von heute aus gesehen: aus Vorlage, Lehrstoff und Stoffplanung. Eine beurteilte Kernkompetenz genügt für ihre Gesetzes-Kompetenz.",
+      "summaryClasses_one": "{count} Klasse mit einer Gesetzes-Kompetenz, die nicht mehr unterrichtet wird.",
+      "summaryClasses_other": "{count} Klassen mit einer Gesetzes-Kompetenz, die nicht mehr unterrichtet wird.",
+      "summaryNone": "Keine Gesetzes-Kompetenz fällt heuer aus.",
+      "summaryNoneKnown": "Soweit eine Prognose möglich ist, fällt keine Gesetzes-Kompetenz aus.",
+      "summaryCourses_one": "{count} Kurs ohne Prognose.",
+      "summaryCourses_other": "{count} Kurse ohne Prognose.",
+      "noClasses": "Keine Klasse dieses Lehrgangs in diesem Schuljahr, die du siehst.",
+      "nothing": "nichts zu prognostizieren",
+      "lessonLog": "Lehrstoff",
+      "lessonLogOf": "Lehrstoff {subject}",
+      "openBoard": "{subject} auf der Lehrplan-Tafel der {name} öffnen",
+      "notTaught_one": "{count} Gesetzes-Kompetenz wird heuer nicht mehr unterrichtet",
+      "notTaught_other": "{count} Gesetzes-Kompetenzen werden heuer nicht mehr unterrichtet",
+      "notTaughtShort_one": "{count} Gesetzes-Kompetenz fällt aus",
+      "notTaughtShort_other": "{count} Gesetzes-Kompetenzen fallen aus",
+      "noRoom": "kein Platz mehr im {semesters}",
+      "over": "Stunde vorbei, nicht als gehalten markiert",
+      "notDone": "absichtlich nicht gemacht",
+      "notPlanned": "nirgends eingeplant",
+      "later": "Später deckt sie auch ab: {blocks}",
+      "covered_one": "{count} abgedeckt",
+      "covered_other": "{count} abgedeckt",
+      "toAssess_one": "{count} noch zu beurteilen",
+      "toAssess_other": "{count} noch zu beurteilen",
+      "stateCovered": "abgedeckt",
+      "stateToAssess": "noch zu beurteilen",
+      "notAssessed": "Nicht beurteilt: {labels}",
+      "open_one": "{count} offen, ohne Prognose",
+      "open_other": "{count} offen, ohne Prognose",
+      "noLessonPlan": "Keine Prognose, weil keine Stoffplanung gewählt ist.",
+      "noPeriods": "Keine Prognose, weil auf dieser Instanz keine Unterrichtsstunden eingerichtet sind.",
+      "lessonsLeft_one": "Noch {count} Stunde in diesem Schuljahr.",
+      "lessonsLeft_other": "Noch {count} Stunden in diesem Schuljahr.",
+      "earlier_one": "{count} offen aus einem früheren Jahr",
+      "earlier_other": "{count} offen aus früheren Jahren",
+      "earlierTaught": "{year}, unterrichtet und nicht beurteilt",
+      "earlierNotTaught": "{year}, nicht unterrichtet",
+      "unknown_one": "Über die {grades}. Schulstufe ist hier nichts bekannt.",
+      "unknown_other": "Über die Schulstufen {grades} ist hier nichts bekannt.",
+      "sheetHeading": "Prognose",
+      "byToday": "Stand heute, unabhängig vom Stichtag der Tafel.",
+      "loading": "Prognose wird berechnet …",
+      "toBoard": "Lehrplan-Tafel der {name}"
     }
   }
 }

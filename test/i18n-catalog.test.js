@@ -107,11 +107,12 @@ test("both catalogs hold the same keys", () => {
 
 // The planning records' names (planning-names-and-tabs, D4): the expected
 // course of a curriculum's year is the Lesson plan / Stoffplanung, a course's
-// dated lessons the Lesson log / Lehrstoff. The old names are gone from every text.
+// dated lessons the Lesson log / Lehrstoff. The old names are gone from every text;
+// only the coverage forecast (coverage-forecast), none of the three, is called so.
 test("no text names the planning records by their old names", () => {
   const old = /forecast|prognose|stundentabelle/i;
   for (const lang of languages) {
-    const found = [...keysOf[lang]].filter((key) => old.test(key.split(".").reduce((node, segment) => node[segment], catalogs[lang])));
+    const found = [...keysOf[lang]].filter((key) => !/^exam\.(errors\.)?outlook\./.test(key) && old.test(key.split(".").reduce((node, segment) => node[segment], catalogs[lang])));
     assert.deepEqual(found, [], `i18n/${lang}.json still names Forecast, Prognose or Stundentabelle`);
   }
 });

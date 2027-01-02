@@ -15,7 +15,7 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Last full run:** 2027-01-02, after legal-competence-floor (commit `98eb055`), with `TMPDIR` on disk: 2988 of 2988, nothing failed or cancelled. Unit 2158/2158, exam module 429/429, browser 376/376, without identity provider 25/25; about 30 min. It covered `course-not-done` and `legal-competence-floor`. The run before: 2027-01-02 after block-page-offers, 2942 of 2942. The unit report of `test/exam-gradebook.test.js` is cut off in some runs (2026-12-29: 1861 instead of 1892, the file alone 110/110; suspected: `--test-force-exit` in `tools/test-run.mjs`), so compare the counts with the last run, not only the exit code. A run of 43 min does not fit one Bash call (limit 10 min): start it detached (`setsid nohup sh -c 'npm test > log 2>&1; echo "exit $?" > done'`) and wait for the `done` file.
 
-**Changes since (no full run yet):** none.
+**Changes since (no full run yet):** `coverage-forecast`.
 
 Used for the question before a full run in [[test-runs-targeted-first]].
 

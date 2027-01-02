@@ -29,6 +29,35 @@ import { assessedBetween } from "./gradebook.js";
 import { lineRow, stretchesOf } from "./lines.js";
 
 /**
+ * What the class over the years `cohort` had under each line it followed in
+ * curriculum `curriculumId` up to the day `until`, and which of it was
+ * assessed by then: a map from a competence's id to `{ id, label, name,
+ * legalId, assessed, line }`, each stretch's columns read by that stretch's
+ * line. A competence two stretches hold is told by the later one's wording
+ * and is assessed once either assessed it; `line` is the name of the line it
+ * was held in, null for the class's own planning. The comparison of a
+ * takeover and the coverage forecast both read it, so they cannot disagree on
+ * what is assessed.
+ */
+export function assessedOverStretches(db, cohort, curriculumId, until, { courses = coursesOfCohort(db, cohort, curriculumId), stretches = stretchesOf(db, cohort, curriculumId) } = {}) {
+  const had = new Map();
+  for (const stretch of stretches) {
+    const from = stretch.from ?? "";
+    if (from > until || stretch.lineId === null) continue;
+    const to = stretch.until !== null && stretch.until < until ? stretch.until : until;
+    const competences = competencesOf(db, curriculumId, stretch.lineId);
+    const assessed = new Set();
+    for (const course of courses) for (const id of assessedBetween(db, { ...course, lineId: stretch.lineId }, from, to, competences)) assessed.add(id);
+    const line = stretch.own ? null : stretch.name;
+    for (const competence of competences) {
+      const before = had.get(competence.id);
+      had.set(competence.id, { id: competence.id, label: competence.label, name: competence.name, legalId: competence.legalId, assessed: assessed.has(competence.id) || before?.assessed === true, line });
+    }
+  }
+  return had;
+}
+
+/**
  * Compares what the class over the years `cohort` had in curriculum
  * `curriculumId` with what a line expects.
  *
@@ -86,20 +115,7 @@ export function compareLine(db, cohort, curriculumId, { lineId = null, date = nu
   const until = dayBefore(day);
 
   // What the class had: the competences of each stretch before the day, with whether a column of that stretch assessed them.
-  const had = new Map();
-  for (const stretch of stretches) {
-    const from = stretch.from ?? "";
-    if (from >= day || stretch.lineId === null) continue;
-    const to = stretch.until !== null && stretch.until < until ? stretch.until : until;
-    const competences = competencesOf(db, curriculumId, stretch.lineId);
-    const assessed = new Set();
-    for (const course of courses) for (const id of assessedBetween(db, { ...course, lineId: stretch.lineId }, from, to, competences)) assessed.add(id);
-    const line = stretch.own ? null : stretch.name;
-    for (const competence of competences) {
-      const before = had.get(competence.id);
-      had.set(competence.id, { id: competence.id, label: competence.label, name: competence.name, legalId: competence.legalId, assessed: assessed.has(competence.id) || before?.assessed === true, line });
-    }
-  }
+  const had = assessedOverStretches(db, cohort, curriculumId, until, { courses, stretches });
 
   // What the line expects.
   const places = placesOf(db, curriculumId, targetId);

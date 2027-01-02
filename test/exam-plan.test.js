@@ -31,6 +31,7 @@ import {
   addEntry,
   addWeekNote,
   checkOffDays,
+  comingOf,
   continueEntry,
   lessonDatesOf,
   movePlan,
@@ -1019,6 +1020,43 @@ describe("the routes", () => {
     } finally {
       close();
     }
+  });
+});
+
+describe("what the coming lessons hold, for the coverage forecast (coverage-forecast)", () => {
+  const sorted = (items) => [...items.paths].sort();
+
+  test("entries of today and later are planned; a cancelled and a gone lesson leave them without room; a past one is over until it is held", () => {
+    const { course, year } = school();
+    const enter = (date, period, path) => addEntry(db, course(), periods, { date, period, path });
+    const past = enter("2026-09-14", 1, pages.queries);
+    enter("2026-09-21", 1, pages.quarkus);
+    enter("2026-09-28", 1, pages.rest2);
+    enter("2027-03-01", 5, pages.inDepth);
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-09-28", off: true, label: "Conference" }, periods);
+    const coming = () => comingOf(db, course(), periods, { at: at("2026-09-21", "18:00") });
+    let found = coming();
+    assert.deepEqual([sorted(found.planned), sorted(found.noRoom[1]), sorted(found.noRoom[2]), sorted(found.over)], [[pages.inDepth, pages.quarkus].sort(), [pages.rest2], [], [pages.queries]]);
+    const dates = lessonDatesOf(db, course(), periods).semesters.flatMap((semester) => semester.lessons);
+    assert.equal(found.lessonsLeft, dates.filter((lesson) => lesson.date >= "2026-09-21").length, "today's lessons included");
+    setEntryHeld(db, course(), periods, past.id, { held: true }, { username: "amaier", at: at("2026-09-14", "18:00") });
+    // The lesson of period 5 is unticked: its entry of March has no lesson any more.
+    db.prepare("DELETE FROM course_lesson WHERE period = 5").run();
+    found = coming();
+    assert.deepEqual([sorted(found.planned), sorted(found.noRoom[2]), sorted(found.over)], [[pages.quarkus], [pages.inDepth], []]);
+  });
+
+  test("the handout of a homework on a coming lesson is planned; without periods nothing is answered; nothing is written", () => {
+    const { course } = school();
+    const id = createColumn(db, course().id, { kind: "homework", name: "First REST", date: "2026-10-12" }).id;
+    db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?)").run(id, pages.rest2, "2026-10-05");
+    planOf(db, course(), periods, { at: at("2026-09-21") });
+    const changes = () => db.prepare("SELECT total_changes() AS n").get().n;
+    const before = changes();
+    assert.deepEqual(sorted(comingOf(db, course(), periods, { at: at("2026-09-21") }).planned), [pages.rest2]);
+    const none = comingOf(db, course(), [], { at: at("2026-09-21") });
+    assert.deepEqual([none.lessonsLeft, none.planned.paths.size, none.noRoom[1].paths.size], [null, 0, 0]);
+    assert.equal(changes(), before);
   });
 });
 
