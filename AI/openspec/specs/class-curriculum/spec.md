@@ -159,7 +159,7 @@ On the board of a class each column SHALL name the school year the class is or w
 
 The filling of a brick SHALL tell one of two things, chosen on the page: **held** or **assessed**, each by the key date and for that class.
 
-- Held: the share of the block's page items and online tests that the lesson logs (`lesson-plan`) of the class's courses that use the curriculum hold as held in a lesson on or before the key date, in any of the class's school years. The brick SHALL say "gehalten" when all are held, the numbers (`3/7`) when some are, and "offen" with the numbers when the key date lies after the end of the block's semester for that class and not all are held. An item done earlier in a course (`course-done-earlier`) SHALL count as held.
+- Held: the share of the block's page items and online tests that the class's line uses (`block-page-offers`, "A line takes an offer and leaves a page out") - in a semester shown by an earlier line, that line - that the lesson logs (`lesson-plan`) of the class's courses that use the curriculum hold as held in a lesson on or before the key date, in any of the class's school years. A page or an online test the line does not use SHALL count on neither side, also when a lesson holds it as held. The brick SHALL say "gehalten" when all are held, the numbers (`3/7`) when some are, and "offen" with the numbers when the key date lies after the end of the block's semester for that class and not all are held. An item done earlier in a course (`course-done-earlier`) SHALL count as held. A block of which the line uses no page and no online test SHALL have no filling and no word in this view.
 - Assessed: the share of the competences the block covers for that class (`curriculum-lines`, "A block covers competences in a line") that are assessed in one of those courses (`competences`, "A student's missing assessments are told to teachers") by a gradebook column dated on or before the key date. The brick SHALL say "beurteilt" when all are, and "nicht beurteilt" when the key date lies after the end of the block's semester for that class and not all are. A block that carries no competence SHALL have no filling and no word in this view.
 
 Both SHALL be computed when the page shows them, SHALL be stored nowhere, and SHALL read closed school years as well as the open one. The school's standard and a line SHALL have no key date, no date line and no filling, and the page SHALL say why.
@@ -173,6 +173,16 @@ Both SHALL be computed when the page shows them, SHALL be stored nowhere, and SH
 
 - **WHEN** the key date lies in `4 SS` and five of the seven are held
 - **THEN** the brick says "offen 5/7"
+
+#### Scenario: An offer nobody took
+
+- **WHEN** `4CHIF` held all seven pages of `Quarkus`, and a teacher then adds an eighth page to `Quarkus` as an offer, which the line of `4CHIF` does not take
+- **THEN** the brick says "gehalten", as before
+
+#### Scenario: A page left out
+
+- **WHEN** the line of `4CHIF` leaves one of the seven pages out, and the class held the other six
+- **THEN** the brick says "gehalten"
 
 #### Scenario: Last year
 

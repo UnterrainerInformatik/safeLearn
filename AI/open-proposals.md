@@ -17,12 +17,9 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 ## Nach den Vorlagen: eigene Blöcke und Linienwechsel
 Rest der Idee „Vorlagen: eine Ebene zwischen Schule und Klasse" (Gerald, 2027-01-01). Die Linie selbst (Plätze, Kernkompetenzen, Block → Kernkompetenz, Besitzer:innen, Kopie, Klasse folgt und koppelt sich ab, Selektor am Board, MCP) ist der Change `curriculum-lines`. Der Linienwechsel mit Datum samt „Kompetenzen über die Jahre“ ist der Change `line-takeover` (archiviert 2027-01-01 als `2027-01-01-line-takeover`). Übrig:
 
-**Später, ohne Zuschnitt:** Vertiefungen: ein Kurs-Kennzeichen „absichtlich nicht gemacht" neben „Done earlier" (eine Klasse lässt eine Seite weg, ohne sich von ihrer Linie abzukoppeln, UC-M3), und die Frage, ob eine Seite schon im Block als optional markiert wird. Die Untergrenze „mindestens eine Kernkompetenz pro gesetzlicher Kompetenz" als Warnung und die Liste für den AV, die Prognose der Abdeckung (UC-M5), zwei Verordnungen nebeneinander (`gaps.md`, Vorschlag mit Versionen), FV als eigene Rolle. Der Teil „Angebote gegen geplante Seiten" ist der eigene Eintrag unten.
+**Später, ohne Zuschnitt:** Vertiefungen: ein Kurs-Kennzeichen „absichtlich nicht gemacht" neben „Done earlier" (eine Klasse lässt eine Seite weg, ohne sich von ihrer Linie abzukoppeln, UC-M3), und die Frage, ob eine Seite schon im Block als optional markiert wird. Die Untergrenze „mindestens eine Kernkompetenz pro gesetzlicher Kompetenz" als Warnung und die Liste für den AV, die Prognose der Abdeckung (UC-M5), zwei Verordnungen nebeneinander (`gaps.md`, Vorschlag mit Versionen), FV als eigene Rolle. Der Teil „Angebote gegen geplante Seiten" ist der Change `block-page-offers` (archiviert 2027-01-02 als `2027-01-02-block-page-offers`).
 
 Betrifft voraussichtlich `curriculum-lines`, `class-curriculum`, `competences`, `curriculum-grades`, `mcp-planning-tools`. Die UI-Arbeit mit dem Skill `impeccable`.
-
-## Angebote gegen geplante Seiten
-Herausgelöst aus „Nach den Vorlagen: eigene Blöcke und Linienwechsel" (2027-01-02), ist der Change `block-page-offers` (`openspec/changes/block-page-offers/`). Welche Seiten eines Blocks zählen für „was fehlt": Gerald hat entschieden, dass die Linie wählt, wie bei den Blöcken. Eine Seite steht im Block als Teil des Standards oder als Angebot; eine Linie nimmt Angebote und lässt Standard-Seiten weg; es zählt, was die Linie nutzt. Wird beim Archivieren des Change gelöscht.
 
 # Permissions
 
